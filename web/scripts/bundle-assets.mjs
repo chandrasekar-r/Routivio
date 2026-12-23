@@ -7,7 +7,7 @@ const root = new URL("../public/", import.meta.url).pathname;
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8", ".txt": "text/plain; charset=utf-8",
-  ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+  ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".mp4": "video/mp4", ".mp4": "video/mp4",
   ".json": "application/json", ".webmanifest": "application/manifest+json",
 };
 const TEXT = new Set([".html", ".css", ".js", ".txt", ".svg", ".json", ".webmanifest"]);

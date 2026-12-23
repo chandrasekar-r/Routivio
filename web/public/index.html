@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Routivio · European transit on a moving map</title>
-<meta name="description" content="Routivio is an open-source moving-map transit app for iOS 17+ and Android 8.0+. Explore a live Berlin BVG/VBB map preview right in your browser.">
-<meta name="theme-color" content="#0c131e">
+<meta name="description" content="Routivio is an open-source moving-map transit app for iOS 17+ and Android. Watch the city move, then explore live Berlin vehicles right in your browser.">
+<meta name="theme-color" content="#05080d">
 <link rel="canonical" href="https://routivio.rclabs.in/">
 <meta property="og:title" content="Routivio · European transit on a moving map">
 <meta property="og:description" content="Open-source transit moving map for iOS and Android, with live Berlin vehicles and timetable estimates across Europe.">
@@ -13,50 +13,142 @@
 <meta property="og:url" content="https://routivio.rclabs.in/">
 <link rel="icon" href="/assets/mark.png" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="preload" href="/assets/showcase-poster.webp" as="image">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/vendor/maplibre-gl.css">
+<script>document.documentElement.classList.add("js")</script>
 </head>
 <body>
 <a class="skip" href="#map">Skip to live map</a>
-<header class="top">
-  <a class="brand" href="#top"><img src="/assets/mark.png" width="32" height="32" alt=""><span>Routivio</span></a>
+
+<header class="nav" id="nav">
+  <a class="brand" href="#top"><img src="/assets/mark.png" width="28" height="28" alt=""><span>Routivio</span></a>
   <nav aria-label="Main">
-    <a href="#map">Live map</a>
+    <a href="#showcase">Showcase</a>
     <a href="#features">Features</a>
-    <a href="#how">How it works</a>
-    <a class="gh" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">GitHub</a>
+    <a href="#map">Live map</a>
+    <a class="pill" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">GitHub</a>
   </nav>
 </header>
 
 <main id="top">
-  <section class="hero">
-    <p class="eyebrow">Open source · iOS 17+ · Android 8.0+ preview</p>
-    <h1>European transit on a moving map</h1>
-    <p class="lead">Follow a bus through Berlin, check the next departures near you, or jump to Vienna and see where a tram is expected to be along its route.</p>
-    <div class="cta">
-      <a class="btn primary" href="#map">Try the live map preview</a>
-      <a class="btn" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">View on GitHub</a>
+  <!-- HERO -->
+  <section class="hero" aria-labelledby="hero-title">
+    <canvas class="hero-bg" id="hero-bg" aria-hidden="true"></canvas>
+    <div class="hero-glow" aria-hidden="true"></div>
+    <div class="hero-inner">
+      <p class="kicker reveal">Open source · iOS 17+ · Android</p>
+      <h1 id="hero-title" class="reveal">European transit<br><span class="grad">on a moving map.</span></h1>
+      <p class="sub reveal">Every bus, tram and train, gliding across your city in real time.</p>
+      <div class="cta reveal">
+        <a class="btn primary" href="#map">Explore Live Map</a>
+        <a class="btn ghost" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">Get on GitHub</a>
+      </div>
     </div>
-    <ul class="chips" aria-label="Highlights">
-      <li>SwiftUI</li><li>MapKit</li><li>Core Animation</li><li>Zero external Swift packages</li><li>MIT License</li>
-    </ul>
+    <a class="scrollcue reveal" href="#showcase" aria-label="Scroll to the showcase"><span></span>Scroll</a>
   </section>
 
-  <section id="map" class="mapsec" aria-labelledby="map-title">
-    <div class="maphead">
-      <div>
-        <h2 id="map-title">Live map preview</h2>
-        <p>Berlin shows live vehicle positions from BVG, with VBB as the backup feed. Other cities show positions estimated from Transitous timetables and route shapes, the same approach the app uses.</p>
+  <!-- SCROLL-SCRUBBED SHOWCASE -->
+  <section class="showcase" id="showcase" aria-label="Routivio showcase">
+    <div class="stage">
+      <video id="film" class="film" muted playsinline preload="none" poster="/assets/showcase-poster.webp" aria-hidden="true" tabindex="-1"></video>
+      <canvas id="film-canvas" class="film" aria-hidden="true"></canvas>
+      <div class="stage-shade" aria-hidden="true"></div>
+
+      <div class="beats">
+        <div class="beat" data-beat="0">
+          <p class="kicker">The moving map</p>
+          <h2>Every bus, tram,<br>and train in motion.</h2>
+        </div>
+        <div class="beat" data-beat="1">
+          <p class="kicker">Berlin</p>
+          <h2>Live Berlin radar.</h2>
+          <p>BVG first. VBB steps in if it fails.</p>
+        </div>
+        <div class="beat" data-beat="2">
+          <p class="kicker">Across Europe</p>
+          <h2>From Vienna to Zurich.</h2>
+          <p>Estimated motion from Transitous timetables.</p>
+        </div>
+        <div class="beat" data-beat="3">
+          <p class="kicker">Native</p>
+          <h2>SwiftUI + Core Animation.</h2>
+          <p>Zero external Swift packages.</p>
+        </div>
       </div>
-      <div class="status" id="status" role="status" aria-live="polite" data-state="loading"><span class="dot"></span><span id="status-text">Loading…</span></div>
+      <div class="progress" aria-hidden="true"><i id="progress"></i></div>
+    </div>
+  </section>
+
+  <!-- DEVICES -->
+  <section class="devices" id="devices" aria-labelledby="devices-title">
+    <div class="section-head reveal">
+      <p class="kicker">iPhone · iPad · Android</p>
+      <h2 id="devices-title">Your city,<br><span class="grad">alive on screen.</span></h2>
+    </div>
+    <div class="phones">
+      <figure class="phone tilt" data-depth="-1">
+        <div class="phone-frame"><img src="/assets/berlin.webp" width="603" height="1311" loading="lazy" decoding="async" alt="Berlin with live BVG vehicles in the Routivio map"></div>
+        <figcaption>Berlin · Live BVG</figcaption>
+      </figure>
+      <figure class="phone tilt lead-phone" data-depth="1">
+        <div class="phone-frame"><img src="/assets/vienna.webp" width="603" height="1311" loading="lazy" decoding="async" alt="Vienna with estimated tram and bus positions"></div>
+        <figcaption>Vienna · Estimated</figcaption>
+      </figure>
+    </div>
+    <p class="fineprint reveal">iOS simulator screenshots</p>
+  </section>
+
+  <!-- FEATURES -->
+  <section class="features" id="features" aria-labelledby="features-title">
+    <div class="section-head reveal">
+      <p class="kicker">Why Routivio</p>
+      <h2 id="features-title">Built to move.</h2>
+    </div>
+    <div class="bento">
+      <article class="tile big reveal">
+        <div class="tile-visual radar" aria-hidden="true"><i></i><i></i><i></i><b class="v s">S7</b><b class="v u">U2</b><b class="v t">M10</b></div>
+        <h3>Live Berlin radar</h3>
+        <p>Live vehicle positions from BVG, with VBB as the backup feed.</p>
+      </article>
+      <article class="tile reveal">
+        <div class="tile-visual europe" aria-hidden="true"><span>Wien</span><span>München</span><span>Zürich</span></div>
+        <h3>Europe-wide motion</h3>
+        <p>Outside Berlin, Transitous timetables and route shapes estimate where each vehicle is.</p>
+      </article>
+      <article class="tile reveal">
+        <div class="tile-visual fps" aria-hidden="true"><span>60</span><small>fps</small></div>
+        <h3>Native and smooth</h3>
+        <p>SwiftUI, MapKit and Core Animation. Zero external Swift packages.</p>
+      </article>
+      <article class="tile big reveal">
+        <div class="tile-visual privacy" aria-hidden="true"><span class="lock"></span></div>
+        <h3>Privacy-first location</h3>
+        <p>Location is optional and foreground-only. Routivio keeps no location history.</p>
+      </article>
+    </div>
+    <div class="platforms reveal">
+      <a href="https://github.com/chandrasekar-r/Routivio/blob/main/BUILD_ON_MAC.md" rel="noopener"><strong>iOS 17+</strong><span>Build with Xcode →</span></a>
+      <a href="https://github.com/chandrasekar-r/Routivio/blob/main/Android/README.md" rel="noopener"><strong>Android 8.0+ preview</strong><span>Build an APK →</span></a>
+    </div>
+  </section>
+
+  <!-- LIVE MAP DEMO -->
+  <section id="map" class="mapsec" aria-labelledby="map-title">
+    <div class="section-head reveal">
+      <p class="kicker">Interactive demo</p>
+      <h2 id="map-title">See it live.<br><span class="grad">Right here.</span></h2>
     </div>
 
-    <div class="controls">
-      <div class="seg" role="group" aria-label="City">
-        <button type="button" data-city="berlin" aria-pressed="true">Berlin <small>Live</small></button>
-        <button type="button" data-city="vienna" aria-pressed="false">Vienna <small>Estimated</small></button>
-        <button type="button" data-city="munich" aria-pressed="false">Munich <small>Estimated</small></button>
-        <button type="button" data-city="zurich" aria-pressed="false">Zurich <small>Estimated</small></button>
+    <div class="demo reveal">
+      <div class="demo-bar">
+        <div class="seg" role="group" aria-label="City">
+          <button type="button" data-city="berlin" aria-pressed="true">Berlin</button>
+          <button type="button" data-city="vienna" aria-pressed="false">Vienna</button>
+          <button type="button" data-city="munich" aria-pressed="false">Munich</button>
+          <button type="button" data-city="zurich" aria-pressed="false">Zurich</button>
+        </div>
+        <div class="status" id="status" role="status" aria-live="polite" data-state="loading"><span class="dot"></span><span id="status-text">Loading…</span></div>
       </div>
       <div class="modes" role="group" aria-label="Modes">
         <button type="button" data-mode="suburban" aria-pressed="true"><i class="sw suburban"></i>S-Bahn</button>
@@ -66,92 +158,51 @@
         <button type="button" data-mode="regional" aria-pressed="true"><i class="sw regional"></i>Regional</button>
         <button type="button" data-mode="ferry" aria-pressed="true" hidden><i class="sw ferry"></i>Ferry</button>
       </div>
-    </div>
 
-    <div class="mapwrap">
-      <div id="livemap" aria-label="Interactive transit map"></div>
-      <div class="mapnote" id="mapnote" hidden></div>
-      <aside class="detail" id="detail" hidden aria-live="polite">
-        <button type="button" class="close" id="detail-close" aria-label="Close vehicle details">×</button>
-        <div class="detail-line"><span class="badge" id="d-line"></span><span id="d-product"></span></div>
-        <dl>
-          <div id="d-dir-row"><dt>Direction</dt><dd id="d-dir"></dd></div>
-          <div id="d-next-row"><dt>Next stop</dt><dd id="d-next"></dd></div>
-          <div id="d-delay-row"><dt>Delay</dt><dd id="d-delay"></dd></div>
-        </dl>
-        <p class="detail-src" id="d-src"></p>
-      </aside>
-    </div>
-    <p class="mapfoot"><span id="count"></span> <span class="muted">· Tap a vehicle for its line and direction. Positions are refreshed about every 10 seconds and animated in between; movement is an estimate even when reports are live. Map © <a href="https://openfreemap.org/" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" rel="noopener">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</span></p>
-  </section>
-
-  <section id="screens" class="shots" aria-labelledby="shots-title">
-    <h2 id="shots-title">In the iOS simulator</h2>
-    <div class="shotgrid">
-      <figure><picture><img src="/assets/berlin.webp" width="603" height="1311" loading="lazy" decoding="async" alt="Berlin with live BVG vehicles in the Routivio map"></picture><figcaption>Berlin · live BVG vehicles</figcaption></figure>
-      <figure><picture><img src="/assets/vienna.webp" width="603" height="1311" loading="lazy" decoding="async" alt="Vienna with estimated tram and bus positions"></picture><figcaption>Vienna · estimated positions</figcaption></figure>
+      <div class="mapwrap">
+        <div id="livemap" aria-label="Interactive transit map"></div>
+        <div class="mapnote" id="mapnote" hidden></div>
+        <aside class="detail" id="detail" hidden aria-live="polite">
+          <button type="button" class="close" id="detail-close" aria-label="Close vehicle details">×</button>
+          <div class="detail-line"><span class="badge" id="d-line"></span><span id="d-product"></span></div>
+          <dl>
+            <div id="d-dir-row"><dt>Direction</dt><dd id="d-dir"></dd></div>
+            <div id="d-next-row"><dt>Next stop</dt><dd id="d-next"></dd></div>
+            <div id="d-delay-row"><dt>Delay</dt><dd id="d-delay"></dd></div>
+          </dl>
+          <p class="detail-src" id="d-src"></p>
+        </aside>
+      </div>
+      <p class="mapfoot"><span id="count"></span> <span class="muted">· Tap any vehicle for its line and direction. Map © <a href="https://openfreemap.org/" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" rel="noopener">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</span></p>
     </div>
   </section>
 
-  <section id="features" class="features" aria-labelledby="feat-title">
-    <h2 id="feat-title">Platforms</h2>
-    <div class="cards">
-      <article class="card">
-        <h3>iOS 17+</h3>
-        <p>3D Apple Maps, live vehicle tracking, and transit, walking and driving routes. Built with SwiftUI, MapKit and Core Animation, with no external Swift packages.</p>
-        <ul>
-          <li>Tap a vehicle to see the next stop, delays and platforms, then follow it.</li>
-          <li>Filter by line or by mode: buses, trams, rail and ferries.</li>
-          <li>Respects Reduce Motion, with an optional <em>Animate vehicles</em> setting.</li>
-        </ul>
-        <a href="https://github.com/chandrasekar-r/Routivio/blob/main/BUILD_ON_MAC.md" rel="noopener">Build with Xcode →</a>
-      </article>
-      <article class="card">
-        <h3>Android 8.0+ preview</h3>
-        <p>3D buildings and vehicles, a follow camera, nearby departures and transit routes. Maps use OpenStreetMap and OpenFreeMap tiles cached locally.</p>
-        <a href="https://github.com/chandrasekar-r/Routivio/blob/main/Android/README.md" rel="noopener">Build an APK →</a>
-      </article>
+  <!-- CLOSING CTA -->
+  <section class="closer" aria-labelledby="closer-title">
+    <div class="closer-glow" aria-hidden="true"></div>
+    <img class="closer-mark reveal" src="/assets/mark.png" width="72" height="72" alt="" loading="lazy">
+    <h2 id="closer-title" class="reveal">Watch your city move.</h2>
+    <p class="reveal">Free and open source under the MIT License.</p>
+    <div class="cta reveal">
+      <a class="btn primary" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">Get on GitHub</a>
+      <a class="btn ghost" href="#map">Explore Live Map</a>
     </div>
-  </section>
-
-  <section id="how" class="how" aria-labelledby="how-title">
-    <h2 id="how-title">How it works</h2>
-    <div class="cards three">
-      <article class="card"><h3>Berlin: BVG with VBB failover</h3><p>Berlin positions come from the BVG radar feed via transport.rest. If BVG fails or its realtime data is stale, Routivio switches to the VBB backup feed for the same map area.</p></article>
-      <article class="card"><h3>Europe: Transitous / MOTIS</h3><p>Outside Berlin, Routivio uses Transitous stop times, route shapes and available delays to estimate where each vehicle is along its route.</p></article>
-      <article class="card"><h3>Location stays optional</h3><p>Location access is optional and foreground-only, and Routivio keeps no location history. Decline the prompt and browse with <em>Where to?</em>.</p></article>
-    </div>
-    <div class="tablewrap">
-      <table>
-        <caption>Map status labels in the app</caption>
-        <thead><tr><th scope="col">Status</th><th scope="col">Meaning</th></tr></thead>
-        <tbody>
-          <tr><td><span class="pill bvg">Live BVG</span></td><td>Berlin's primary radar feed via transport.rest. The app animates between reported positions.</td></tr>
-          <tr><td><span class="pill vbb">Live VBB</span></td><td>The backup feed is serving the same map area after a failed or stale BVG response.</td></tr>
-          <tr><td><span class="pill est">Estimated</span></td><td>Outside Berlin, positions are estimated from Transitous stop times, route shapes and delays.</td></tr>
-          <tr><td><span class="pill last">Last known</span></td><td>A refresh failed. Previously displayed positions can be out of date while the app retries.</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="links" aria-labelledby="links-title">
-    <h2 id="links-title">Get started</h2>
-    <ul class="linklist">
-      <li><a href="https://github.com/chandrasekar-r/Routivio" rel="noopener">Source code on GitHub</a></li>
-      <li><a href="https://github.com/chandrasekar-r/Routivio/blob/main/BUILD_ON_MAC.md" rel="noopener">iOS build guide (BUILD_ON_MAC.md)</a></li>
-      <li><a href="https://github.com/chandrasekar-r/Routivio/blob/main/Android/README.md" rel="noopener">Android build guide (Android/README.md)</a></li>
-      <li><a href="https://rclabs.in/experiments/routivio/" rel="noopener">Routivio on rclabs.in experiments</a></li>
-    </ul>
   </section>
 </main>
 
 <footer class="foot">
-  <p>Routivio is MIT licensed. Transit data: <a href="https://v6.bvg.transport.rest/" rel="noopener">BVG</a> and <a href="https://v6.vbb.transport.rest/" rel="noopener">VBB</a> via transport.rest, and <a href="https://transitous.org/sources/" rel="noopener">Transitous</a>. Map data © <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>. See <a href="https://github.com/chandrasekar-r/Routivio/blob/main/CREDITS.md" rel="noopener">credits</a>.</p>
-  <p>An <a href="https://rclabs.in" rel="noopener">rclabs</a> experiment.</p>
+  <div class="foot-links">
+    <a href="https://github.com/chandrasekar-r/Routivio" rel="noopener">GitHub</a>
+    <a href="https://github.com/chandrasekar-r/Routivio/blob/main/BUILD_ON_MAC.md" rel="noopener">iOS guide</a>
+    <a href="https://github.com/chandrasekar-r/Routivio/blob/main/Android/README.md" rel="noopener">Android guide</a>
+    <a href="https://rclabs.in/experiments/routivio/" rel="noopener">rclabs experiment</a>
+    <a href="https://github.com/chandrasekar-r/Routivio/blob/main/CREDITS.md" rel="noopener">Credits</a>
+  </div>
+  <p>Transit data: <a href="https://v6.bvg.transport.rest/" rel="noopener">BVG</a> and <a href="https://v6.vbb.transport.rest/" rel="noopener">VBB</a> via transport.rest, and <a href="https://transitous.org/sources/" rel="noopener">Transitous</a>. Map data © <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>. An <a href="https://rclabs.in" rel="noopener">rclabs</a> experiment.</p>
 </footer>
 
 <script src="/vendor/maplibre-gl.js" defer></script>
 <script src="/app.js" defer></script>
+<script src="/launch.js" defer></script>
 </body>
 </html>
