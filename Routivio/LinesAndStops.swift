@@ -1,0 +1,168 @@
+import SwiftUI
+import MapKit
+
+struct Station: View {
+    let page: AppSheet
+    @ObservedObject var feed: AppViewModel
+    @ObservedObject var plan: RoutingViewModel
+    @ObservedObject var gps: LocationManager
+    let lens: Lens
+    @State var query = ""
+    var useMapCenter: Bool {
+        guard let gps = gps.coordinate else { return true }
+        let center = feed.visibleRegion.center
+        return abs(gps.latitude-center.latitude) > 0.025 || abs(gps.longitude-center.longitude) > 0.04
+    }
+    var origin: CLLocationCoordinate2D { useMapCenter ? feed.visibleRegion.center : (gps.coordinate ?? feed.visibleRegion.center) }
+
+    private var title: String {
+        switch page {
+        case .lines: "Active lines"
+        case .nearby: "Nearby stops"
+        case .stop: feed.selectedStop?.name ?? "Departures"
+        case .vehicle: "Trip tracker"
+        case .search: "Where to?"
+        case .routes: "Choose a route"
+        case .routeDetails: plan.selectedPlace?.name ?? "Directions"
+        case .about: "Routivio"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(title).font(.title2.bold()).tracking(-0.7).lineLimit(2)
+                Spacer()
+                Button { reload() } label: { Image(systemName:"arrow.clockwise").frame(width:44,height:44) }
+                    .accessibilityLabel("Refresh")
+                Button { feed.closeSheet() } label: {
+                    Image(systemName:"xmark").font(.headline).frame(width:40,height:40).background(Color.deck,in:Circle())
+                }.accessibilityLabel("Close")
+            }.padding(.horizontal,20).padding(.top,20).padding(.bottom,12)
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:12) {
+                    if let error = feed.errorMessage { Text(error).foregroundStyle(.orange).font(.subheadline) }
+                    switch page {
+                    case .lines: lines
+                    case .nearby: nearby
+                    case .stop: departures
+                    case .vehicle: trip
+                    case .about: about
+                    case .search: search
+                    case .routes: suggestions
+                    case .routeDetails: itinerary
+                    }
+                }.padding(.horizontal,20).padding(.bottom,30)
+            }.scrollDismissesKeyboard(.interactively)
+            .refreshable { reload() }
+        }.foregroundStyle(.white)
+        .task(id:page) {
+            switch page {
+            case .nearby,.stop,.routes: reload()
+            default: break
+            }
+        }
+    }
+
+    func reload() {
+        switch page {
+        case .nearby: Task { await feed.loadNearby(at:origin) }
+        case .stop(let id): Task { await feed.loadDepartures(stopID:id) }
+        case .vehicle(let id): feed.loadTrip(id:id)
+        case .search: plan.searchPlaces(region:feed.visibleRegion,immediate:true)
+        case .routes: plan.loadRoutes(origin:origin)
+        default: Task { await feed.refreshAll() }
+        }
+    }
+
+    func caption(_ value:String) -> some View {
+        Text(value).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+    }
+    func field(_ hint:String,_ binding:Binding<String>) -> some View {
+        HStack {
+            Image(systemName:"magnifyingglass").foregroundStyle(Color.lime)
+            TextField(hint,text:binding).submitLabel(.search)
+            if !binding.wrappedValue.isEmpty {
+                Button { binding.wrappedValue = "" } label: { Image(systemName:"xmark.circle.fill").frame(width:35,height:40) }
+                    .accessibilityLabel("Clear")
+            }
+        }.padding(.horizontal,14).frame(minHeight:54).background(Color.deck,in:.rect(cornerRadius:16))
+    }
+
+    @ViewBuilder var lines: some View {
+        field("Line or operator",$query)
+        Button { feed.selectLine(nil); feed.activeSheet = nil } label: {
+            Label("Show all visible lines",systemImage:"square.stack.3d.up").primaryAction()
+        }
+        let matches = feed.activeLines.filter {
+            query.isEmpty || ($0.displayName+" "+($0.operatorName ?? "")).localizedCaseInsensitiveContains(query)
+        }
+        caption("\(matches.count) lines in this view · Adjust the map or modes to see more.")
+        ForEach(matches) { line in
+            Button { feed.selectLine(line); feed.activeSheet = nil } label: {
+                HStack {
+                    Ticket(line:line)
+                    VStack(alignment:.leading) {
+                        Text(line.product.title).bold()
+                        if let name = line.operatorName { caption(name) }
+                    }
+                    Spacer()
+                    Text("\(feed.vehicleCount(for:line))").monospacedDigit()
+                    Image(systemName:feed.selectedLineID == line.id ? "checkmark.circle.fill" : "chevron.right").foregroundStyle(Color.lime)
+                }.row()
+            }
+        }
+    }
+
+    @ViewBuilder var nearby: some View {
+        caption(useMapCenter ? "Within 2 km of map center" : "Within 2 km of you")
+        if feed.isLoadingNearby { ProgressView() }
+        else if feed.nearbyStops.isEmpty { Text("No stops nearby. Move the map and try again.") }
+        ForEach(feed.nearbyStops) { stop in
+            Button { feed.openStop(stop) } label: {
+                HStack {
+                    Image(systemName:"mappin.circle.fill").foregroundStyle(Color.lime).font(.title2)
+                    VStack(alignment:.leading,spacing:5) {
+                        Text(stop.name).bold()
+                        caption(stop.products.map(\.title).sorted().joined(separator:" · "))
+                    }
+                    Spacer()
+                    if let distance = stop.distance { caption("\(distance) m") }
+                    Image(systemName:"chevron.right").font(.caption)
+                }.row()
+            }
+        }
+    }
+
+    @ViewBuilder var departures: some View {
+        Button { feed.activeSheet = .nearby } label: { Label("Nearby stops", systemImage:"chevron.left").foregroundStyle(Color.lime).frame(minHeight:40) }
+        if feed.isLoadingDepartures { ProgressView() }
+        else if feed.departures.isEmpty { Text("No departures in the next hour.") }
+        ForEach(feed.departures) { d in
+            Button { feed.openVehicle(id:d.tripID) } label: {
+                HStack {
+                    Ticket(line:d.line)
+                    VStack(alignment:.leading) {
+                        Text(d.direction).bold()
+                        if let track = d.platform { caption("Platform " + track) }
+                    }
+                    Spacer()
+                    VStack(alignment:.trailing) {
+                        if let date = d.when ?? d.plannedWhen {
+                            Text(date,style:.time).monospacedDigit()
+                            Text(date,style:.relative).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Timing(seconds:d.delay)
+                    }
+                }.row()
+            }
+        }
+    }
+}
+
+extension View {
+    func row() -> some View {
+        multilineTextAlignment(.leading).padding(14).frame(maxWidth:.infinity,alignment:.leading)
+            .background(Color.deck,in:.rect(cornerRadius:18)).contentShape(Rectangle())
+    }
+}

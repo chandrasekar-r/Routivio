@@ -1,0 +1,317 @@
+import SwiftUI
+import MapKit
+
+@MainActor
+final class Lens: ObservableObject {
+    weak var map: MKMapView?
+    func go(_ point: CLLocationCoordinate2D, range: Double = 1250) {
+        map?.setCamera(MKMapCamera(lookingAtCenter: point, fromDistance: range,
+                                   pitch: map?.isPitchEnabled == false ? 0 : 48, heading: 0),
+                       animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+    func zoom(_ factor: Double) {
+        guard let map else { return }
+        let camera = map.camera.copy() as! MKMapCamera
+        camera.centerCoordinateDistance = min(150000, max(120, camera.centerCoordinateDistance * factor))
+        map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+    func fit(_ route: RouteSuggestion) {
+        let rect = (route.coordinates + [route.origin, route.destination]).reduce(MKMapRect.null) {
+            $0.union(MKMapRect(origin: MKMapPoint($1.clCoordinate), size: MKMapSize(width: 1, height: 1)))
+        }
+        map?.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 102,left: 40,bottom: 190,right: 40),
+                               animated: !UIAccessibility.isReduceMotionEnabled)
+    }
+}
+
+struct Atlas: View {
+    @StateObject private var feed = AppViewModel()
+    @StateObject private var plan = RoutingViewModel()
+    @StateObject private var gps = LocationManager()
+    @StateObject private var lens = Lens()
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.verticalSizeClass) private var height
+    @AppStorage("animateVehiclesWithReducedMotion") private var animateWithReducedMotion = false
+    @State private var showWeather = false
+    @State private var surfaceReady = false
+    @State private var modes = false
+    @State private var firstFix = true
+    var body: some View {
+        ZStack {
+            Color.night.ignoresSafeArea()
+            if surfaceReady {
+                GeometryReader { layout in
+                    if layout.size.width > 0 && layout.size.height > 0 {
+                        CitySurface(feed: feed, plan: plan, lens: lens, reduced: reduced,
+                                    reduceVehicles: reduced && !animateWithReducedMotion,
+                                    start: feed.isFollowingUser ? gps.coordinate : nil,
+                                    initialSize: layout.size)
+                    }
+                }.ignoresSafeArea()
+            }
+            VStack(spacing: 8) {
+                header
+                if feed.europeanMap {
+                    HStack {
+                        Link("Transitous sources", destination: URL(string:"https://transitous.org/sources/")!)
+                        Text("·")
+                        Link("© OpenStreetMap contributors", destination: URL(string:"https://www.openstreetmap.org/copyright")!)
+                    }.font(.caption2).tint(.white).padding(7).panel(12)
+                }
+                if let text = gps.errorMessage {
+                    Button { gps.openSettings() } label: { Label(text, systemImage: "location.slash").font(.caption).padding(10).panel(14) }
+                }
+                if let text = feed.errorMessage {
+                    Button { Task { await feed.refreshAll() } } label: {
+                        Label(text + "  Retry", systemImage: "arrow.clockwise").font(.caption).padding(10).panel(14)
+                    }
+                }
+                Spacer(minLength: 0)
+                controls
+                dock
+            }
+            .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: 620)
+        }
+        .preferredColorScheme(.dark).tint(.lime).foregroundStyle(.white)
+        .buttonStyle(Keycap())
+        .sheet(item: $feed.activeSheet) { page in
+            Station(page: page, feed: feed, plan: plan, gps: gps, lens: lens)
+                .presentationBackground(Color.night).presentationCornerRadius(30)
+                .presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+                .preferredColorScheme(.dark).tint(.lime).buttonStyle(Keycap())
+        }
+        .task {
+            // Present the controls before constructing the Metal-backed map.
+            await Task.yield()
+            surfaceReady = true
+        }
+        #if DEBUG
+        .task(id: phase) {
+            if !LocationManager.previewCity {
+                if phase == .active && !LocationManager.previewCity {
+                    // Verify centering without recording coordinates or place names.
+                    for _ in 0..<12 {
+                        do { try await Task.sleep(for:.seconds(1)) } catch { return }
+                        if let fix = gps.coordinate, let map = lens.map, feed.isFollowingUser,
+                           map.bounds.insetBy(dx:map.bounds.width*0.2,dy:map.bounds.height*0.2)
+                            .contains(map.convert(fix,toPointTo:map)) {
+                            print("GPS location verified in central map area")
+                            return
+                        }
+                    }
+                    print("GPS centering unconfirmed",gps.isTracking, gps.coordinate != nil, feed.isFollowingUser)
+                }
+                return
+            }
+        }
+        .task(id: phase) {
+            guard LocationManager.measureBuses else { return }
+            print("TransitScene", phase, CACurrentMediaTime())
+            guard phase == .active else { return }
+            // Keep only the short foreground test from triggering auto-lock.
+            let prior = UIApplication.shared.isIdleTimerDisabled
+            UIApplication.shared.isIdleTimerDisabled = true
+            defer { UIApplication.shared.isIdleTimerDisabled = prior }
+            try? await Task.sleep(for:.seconds(100))
+        }
+        #endif
+        .onChange(of: phase, initial: true) {
+            if phase == .active {
+                if firstFix { feed.isFollowingUser = true }
+                feed.start(location: gps)
+            } else if phase == .background { feed.stop() }
+        }
+        .task(id: surfaceReady) {
+            guard surfaceReady else { return }
+            // A first fix can arrive before MapKit has applied its layout margins.
+            // Reconcile once after layout, unless the rider already moved the map.
+            for _ in 0..<12 {
+                do { try await Task.sleep(for:.milliseconds(250)) } catch { return }
+                guard firstFix || feed.isFollowingUser else { return }
+                guard feed.isFollowingUser, let fix = gps.coordinate,
+                      let map = lens.map, map.window != nil, !map.bounds.isEmpty else { continue }
+                if !map.bounds.insetBy(dx:map.bounds.width*0.2,dy:map.bounds.height*0.2)
+                    .contains(map.convert(fix,toPointTo:map)) {
+                    map.setCamera(MKMapCamera(lookingAtCenter:fix,fromDistance:LocationManager.initialRange,
+                                              pitch:map.isPitchEnabled ? 48 : 0,heading:0), animated:false)
+                }
+                break
+            }
+        }
+        .onReceive(gps.$coordinate) { fix in
+            guard let fix, feed.isFollowingUser else { return }
+            if firstFix {
+                firstFix = false
+                lens.map?.setCamera(MKMapCamera(lookingAtCenter:fix, fromDistance:LocationManager.initialRange,
+                                               pitch:48, heading:0), animated:false)
+            } else {
+                lens.go(fix, range: LocationManager.gpsBusTest ? LocationManager.initialRange : 1250)
+            }
+        }
+        .onChange(of: feed.focusCoordinate) {
+            if let point = feed.focusCoordinate {
+                releaseCamera()
+                lens.go(point.clCoordinate, range: feed.selectedVehicleID == nil ? 3700 : 1250)
+                feed.focusCoordinate = nil
+            }
+        }
+        .onChange(of: plan.activeRoute) {
+            feed.filterToRoute(plan.activeRoute)
+            if let path = plan.activeRoute { releaseCamera(); lens.fit(path) }
+        }
+    }
+
+    private func releaseCamera() {
+        firstFix = false
+        feed.followedVehicleID = nil
+        feed.isFollowingUser = false
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Button { Task { await feed.refreshAll() } } label: {
+                HStack(spacing: 10) {
+                    RoutivioMark(size: 32)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(feed.mapCity).font(.headline.weight(.black)).tracking(-0.5)
+                            .lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
+                        HStack(spacing: 4) {
+                            Circle().fill(feed.feedState == .live ? Color.lime : .orange).frame(width: 6,height: 6)
+                            Text(feed.radarLabel)
+                            Text("· \(feed.displayedVehicles.count)").bold()
+                            if !feed.europeanMap, let time = feed.lastUpdated { Text(time, style: .time).foregroundStyle(.secondary) }
+                        }.font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                }.padding(.horizontal,14).frame(minHeight: 54).panel(19)
+            }.accessibilityHint("Refresh live positions")
+            Spacer(minLength: 0)
+            if let w = feed.weather {
+                Button { showWeather = true } label: {
+                    Label("\(Int(w.temperature.rounded()))°C", systemImage: w.symbol)
+                        .font(.subheadline.bold()).padding(.horizontal,10).frame(height:44).panel()
+                }
+                .accessibilityLabel("\(w.summary), \(Int(w.temperature.rounded())) degrees Celsius")
+                .popover(isPresented:$showWeather) {
+                    VStack(alignment:.leading, spacing:8) {
+                        Text("Weather at map center").font(.headline)
+                        Text("\(w.temperature, specifier: "%.1f") °C · \(w.summary)")
+                        Text("Feels like \(w.apparentTemperature, specifier: "%.1f") °C")
+                        if let time = w.observedAt {
+                            Text("Open-Meteo · \(time, style:.time)").font(.caption)
+                        }
+                    }.padding().presentationCompactAdaptation(.popover)
+                }
+            }
+            Menu {
+                Picker("Map", selection: $feed.mapAppearance) {
+                    ForEach(MapAppearance.allCases) { Label($0.title,systemImage: $0.symbol).tag($0) }
+                }
+                if reduced {
+                    Toggle("Animate vehicles", isOn: $animateWithReducedMotion)
+                }
+                Toggle("Road paths", isOn: $feed.showsMovementPaths)
+                Toggle("Nearby stops", isOn: $feed.showsNearbyStops)
+                Button("Berlin overview") { releaseCamera(); lens.go(.linkedBerlinView,range: 4846) }
+                Button("About & privacy") { feed.activeSheet = .about }
+            } label: { glyph("square.3.layers.3d").panel() }.accessibilityLabel("Map settings")
+        }
+    }
+
+    private func glyph(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 18, weight: .semibold))
+            .frame(width: 46,height: 46).contentShape(Rectangle())
+    }
+
+    private var controls: some View {
+        HStack(alignment: .bottom) {
+            if let id = feed.selectedLineID {
+                Button { feed.selectLine(nil) } label: {
+                    Label(feed.activeLines.first(where: { $0.id == id })?.displayName ?? "Clear line",systemImage:"xmark.circle.fill")
+                        .padding(12).panel()
+                }
+            }
+            Spacer()
+            if height != .compact {
+                VStack(spacing: 0) {
+                    Button { lens.zoom(0.55) } label: { glyph("plus") }.accessibilityLabel("Zoom in")
+                    Divider().frame(width: 22)
+                    Button { lens.zoom(1.8) } label: { glyph("minus") }.accessibilityLabel("Zoom out")
+                }.panel()
+            }
+            Button {
+                releaseCamera()
+                gps.start()
+                feed.isFollowingUser = true
+                if let fix = gps.coordinate { lens.go(fix) }
+            } label: {
+                glyph(feed.isFollowingUser ? "location.fill" : "location")
+                    .foregroundStyle(feed.isFollowingUser ? Color.lime : .white).panel()
+            }.accessibilityLabel("My location")
+        }
+    }
+
+
+    private var dock: some View {
+        VStack(spacing: 10) {
+            if let vehicle = feed.selectedVehicle, feed.followedVehicleID != nil {
+                HStack {
+                    Ticket(line: vehicle.line)
+                    VStack(alignment: .leading) {
+                        Text(vehicle.direction).font(.headline).lineLimit(1)
+                        Text(vehicle.nextStop.map { "Next · " + $0.name } ?? "Following vehicle").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("End") { feed.followedVehicleID = nil }.foregroundStyle(Color.lime).frame(minHeight: 44)
+                }.padding(8)
+            } else {
+                if modes {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            ForEach(TransitProduct.allCases.filter { $0 != .unknown }) { item in
+                                let on = feed.enabledProducts.contains(item)
+                                Button { feed.toggleProduct(item) } label: {
+                                    Label(item.title, systemImage: on ? "checkmark.circle.fill" : "circle")
+                                        .font(.subheadline.bold()).padding(.horizontal, 12).frame(height:44)
+                                        .foregroundStyle(on ? Color.lime : .secondary).background(Color.deck,in: Capsule())
+                                }.accessibilityAddTraits(on ? .isSelected : [])
+                            }
+                        }
+                    }.transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+                if let path = plan.activeRoute {
+                    HStack {
+                        Button { feed.activeSheet = .routeDetails } label: {
+                            VStack(alignment:.leading) {
+                                Text(plan.selectedPlace?.name ?? path.title).bold().lineLimit(1)
+                                Text(path.summary).font(.caption)
+                            }.frame(maxWidth:.infinity, alignment:.leading)
+                        }
+                        Button { plan.clearRoute() } label: { glyph("xmark.circle.fill") }.accessibilityLabel("Clear route")
+                    }.padding(.leading,10)
+                } else {
+                    Button { feed.activeSheet = .search } label: {
+                        HStack {
+                            Image(systemName: "magnifyingglass")
+                            Text("Where to?").font(.title3.bold())
+                            Spacer()
+                            Image(systemName: "arrow.up.right").font(.headline)
+                        }.padding(.horizontal,18).primaryAction()
+                    }
+                }
+                HStack {
+                    tab("Nearby","mappin.and.ellipse") { feed.activeSheet = .nearby }
+                    tab("Lines","point.3.connected.trianglepath.dotted") { feed.activeSheet = .lines }
+                    tab("Modes","slider.horizontal.3") { withAnimation(reduced ? nil : .snappy) { modes.toggle() } }
+                        .foregroundStyle(modes ? Color.lime : .white)
+                }
+            }
+        }.padding(10).panel(26)
+    }
+
+    private func tab(_ name: String,_ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(name,systemImage:icon).font(.footnote.bold()).frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+        }
+    }
+}

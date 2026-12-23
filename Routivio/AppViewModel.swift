@@ -1,0 +1,553 @@
+import Combine
+import CoreLocation
+import Foundation
+import MapKit
+import SwiftUI
+
+@MainActor
+final class AppViewModel: ObservableObject {
+    @Published private(set) var mapCity = "Transit map"
+    private var cityTask: Task<Void, Never>?
+    private var cityCenter: Coordinate?
+    private var cityAnchor: Coordinate?
+    private var cityCache: [(point: Coordinate, name: String)] = []
+
+    @Published private(set) var vehicles: [Vehicle] = []
+    @Published private(set) var radarSource: RadarSource = .bvg
+    @Published private(set) var feedState: FeedState = .idle
+    @Published private(set) var lastUpdated: Date?
+    @Published private(set) var realtimeUpdatedAt: Date?
+    @Published private(set) var weather: Weather?
+    @Published private(set) var nearbyStops: [NearbyStop] = []
+    @Published private(set) var departures: [Departure] = []
+    @Published private(set) var selectedTrip: TripDetails?
+    @Published private(set) var isLoadingNearby = false
+    @Published private(set) var isLoadingDepartures = false
+    @Published private(set) var isLoadingTrip = false
+
+    @Published var enabledProducts: Set<TransitProduct> = TransitProduct.berlinLocal
+    @Published var selectedLineID: String?
+    @Published private(set) var routeLineIDs: Set<String>?
+    @Published var selectedVehicleID: String? {
+        didSet {
+            if selectedVehicleID != followedVehicleID { followedVehicleID = nil }
+        }
+    }
+    @Published var followedVehicleID: String?
+    @Published var selectedStopID: String?
+    @Published var activeSheet: AppSheet?
+    @Published var errorMessage: String?
+    @Published var mapAppearance: MapAppearance = .realistic
+    @Published var showsMovementPaths = true
+    @Published var showsNearbyStops = true
+    @Published var isFollowingUser = false
+    @Published var focusCoordinate: Coordinate?
+    @Published var visibleRegion = MKCoordinateRegion(
+        center: .linkedBerlinView,
+        span: MKCoordinateSpan(latitudeDelta: 0.12, longitudeDelta: 0.16)
+    )
+
+    private let transitService: TransitService
+    private let weatherService: WeatherService
+    private weak var locationManager: LocationManager?
+    private var viewport: RadarViewport?
+    private var requestID = UUID()
+    private var radarTask: Task<Void, Never>?
+    private var weatherArea: Coordinate?
+    private var weatherToken = UUID()
+    private var weatherTask: Task<Void, Never>?
+    private var tripTask: Task<Void, Never>?
+    private var lastWeatherCoordinate: Coordinate?
+    private var lastWeatherUpdate: Date?
+    private var routePathCache: [String: [Coordinate]] = [:]
+    private var routePathRetryAfter: [String: Date] = [:]
+    private var routePathTask: Task<Void, Never>?
+
+    init(transitService: TransitService = TransitService(), weatherService: WeatherService = WeatherService()) {
+        self.transitService = transitService
+        self.weatherService = weatherService
+    }
+
+    var displayedVehicles: [Vehicle] {
+        vehicles.filter { vehicle in
+            enabledProducts.contains(vehicle.line.product) &&
+            (routeLineIDs?.contains(vehicle.line.id) ?? true) &&
+            (selectedLineID == nil || selectedLineID == vehicle.line.id)
+        }
+    }
+
+    var mapVehicles: [Vehicle] { displayedVehicles }
+
+    var activeLines: [TransitLine] {
+        var lines: [String: TransitLine] = [:]
+        for vehicle in vehicles where enabledProducts.contains(vehicle.line.product) {
+            lines[vehicle.line.id] = vehicle.line
+        }
+        return lines.values.sorted {
+            if $0.product == $1.product {
+                return $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending
+            }
+            return $0.product.title < $1.product.title
+        }
+    }
+
+    var movementPaths: [VehiclePath] {
+        guard showsMovementPaths else { return [] }
+        var seenPaths = Set<[Coordinate]>()
+        return mapVehicles.compactMap { vehicle in
+            guard vehicle.movementPath.count >= 2,
+                  seenPaths.insert(vehicle.movementPath).inserted else { return nil }
+            // Draw only unique road geometries in the viewport. Opposite directions
+            // and route variants retain their own paths instead of sharing a line.
+            return VehiclePath(
+                id: vehicle.id,
+                lineName: vehicle.line.displayName,
+                product: vehicle.line.product,
+                colorHex: vehicle.line.colorHex,
+                coordinates: vehicle.movementPath
+            )
+        }
+    }
+
+    var selectedVehicle: Vehicle? {
+        guard let selectedVehicleID else { return nil }
+        return vehicles.first { $0.id == selectedVehicleID }
+    }
+
+    var selectedStop: NearbyStop? {
+        guard let selectedStopID else { return nil }
+        return nearbyStops.first { $0.id == selectedStopID }
+    }
+
+    func vehicleCount(for line: TransitLine) -> Int {
+        vehicles.count { $0.line.id == line.id }
+    }
+
+    func start(location: LocationManager) {
+        locationManager = location
+        location.start()
+        if radarTask == nil { restartRadar() }
+        if viewport != nil { scheduleWeather() }
+        if let cityCenter { updateCity(at:cityCenter) }
+    }
+
+    // Use the center of the unobstructed map, even while GPS is elsewhere.
+    func updateCity(at center: Coordinate) {
+        guard CLLocationCoordinate2DIsValid(center.clCoordinate) else { return }
+        cityCenter = center
+        guard locationManager != nil else { return }
+        if let cityAnchor, cityAnchor.location.distance(from:center.location) < 150 { return }
+        cityTask?.cancel()
+        if let hit = cityCache.last(where: { $0.point.location.distance(from:center.location) < 150 }) {
+            cityAnchor = hit.point
+            mapCity = hit.name
+            return
+        }
+        if let cityAnchor, cityAnchor.location.distance(from:center.location) > 4000 {
+            mapCity = "Transit map"
+        }
+        cityAnchor = center
+        cityTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for:.milliseconds(650))
+                for delay in [0, 5, 30] {
+                    if delay > 0 { try await Task.sleep(for:.seconds(delay)) }
+                    let name = try? await Self.cityName(at:center.location)
+                    try Task.checkCancellation()
+                    guard let self else { return }
+                    if let name, !name.isEmpty {
+                        self.mapCity = name
+                        self.cityCache.append((center,name))
+                        if self.cityCache.count > 40 { self.cityCache.removeFirst() }
+                        return
+                    }
+                    self.mapCity = "Transit map"
+                }
+                self?.cityAnchor = nil
+            } catch { return }
+        }
+    }
+
+    private static func cityName(at location: CLLocation) async throws -> String? {
+        if #available(iOS 26.0, *) {
+            guard let request = MKReverseGeocodingRequest(location:location) else { return nil }
+            let address = try await request.mapItems.first?.addressRepresentations
+            return address?.cityName ?? address?.regionName
+        }
+        let place = try await CLGeocoder().reverseGeocodeLocation(location).first
+        return place?.locality ?? place?.subAdministrativeArea ?? place?.administrativeArea ?? place?.country
+    }
+
+    private func scheduleWeather() {
+        let center = Coordinate(visibleRegion.center)
+        if let area = weatherArea, weatherTask != nil,
+           area.clCoordinate.distance(to:center.clCoordinate) < 1000 { return }
+        weatherArea = center
+        weatherTask?.cancel()
+        weatherToken = UUID()
+        weather = nil
+        weatherTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for:.milliseconds(450))
+                while !Task.isCancelled {
+                    await self?.refreshWeatherIfNeeded(force:true)
+                    let delay = self?.weather == nil ? 60 : 600
+                    try await Task.sleep(for:.seconds(delay))
+                }
+            } catch { return }
+        }
+    }
+
+    private var customizedModes = false
+
+    var radarLabel: String {
+        if let area = viewport, !area.intersectsServiceArea {
+            return area.tooWide ? "Zoom in for transit" : "Outside Europe"
+        }
+        if feedState != .live { return feedState.title }
+        if radarSource == .europe { return vehicles.isEmpty ? "No trips here" : "Estimated" }
+        return "Live " + radarSource.rawValue
+    }
+
+    var europeanMap: Bool { viewport.map { $0.intersectsServiceArea && !$0.center.inBerlin } ?? false }
+
+    func updateViewport(_ area: RadarViewport) {
+        guard viewport != area else { return }
+        let initial = viewport == nil
+        if viewport?.center.inBerlin != area.center.inBerlin || !area.intersectsServiceArea {
+            vehicles = []
+            selectedLineID = nil
+            followedVehicleID = nil
+            feedState = .idle
+            lastUpdated = nil
+            errorMessage = nil
+        }
+        if !customizedModes {
+            let modes = area.center.inBerlin ? TransitProduct.berlinLocal : Set(TransitProduct.allCases).subtracting([.unknown])
+            if enabledProducts != modes { enabledProducts = modes }
+        }
+        viewport = area
+        if locationManager != nil { scheduleWeather() }
+        if vehicles.contains(where: { !area.contains($0.coordinate) }) {
+            vehicles.removeAll { !area.contains($0.coordinate) }
+        }
+        // A tracking camera never settles. Keep the poll alive and use
+        // the latest footprint on each request and again on receipt.
+        if followedVehicleID != nil, radarTask != nil, area.intersectsServiceArea { return }
+        if !area.intersectsServiceArea {
+            feedState = .idle
+            errorMessage = nil
+            lastUpdated = nil
+        }
+        restartRadar(immediate:initial)
+    }
+
+    private func restartRadar(immediate:Bool = true) {
+        radarTask?.cancel()
+        radarTask = nil
+        requestID = UUID()
+        guard locationManager != nil, viewport?.intersectsServiceArea == true else { return }
+        radarTask = Task { [weak self] in
+            do {
+                if !immediate { try await Task.sleep(for:.milliseconds(self?.europeanMap == true ? 650 : 240)) }
+                var backoff = 5
+                while !Task.isCancelled {
+                    let next = ContinuousClock.now.advanced(by: .seconds(5))
+                    await self?.refreshRadar()
+                    if case .stale = self?.feedState {
+                        try await Task.sleep(for:.seconds(backoff))
+                        backoff = min(30, backoff*2)
+                    } else {
+                        backoff = 5
+                        let retry = ContinuousClock.now.advanced(by: .seconds(1))
+                        var wake = max(next, retry)
+                        // A timed segment can finish between polls. Reevaluate the
+                        // cached timetable as it ends so the next leg starts on time.
+                        if self?.radarSource == .europe,
+                           let end = self?.vehicles.compactMap({ $0.segmentTime?.end }).min() {
+                            let remaining = max(0.01, end.timeIntervalSinceNow)
+                            wake = min(wake, ContinuousClock.now.advanced(by: .seconds(remaining)))
+                        }
+                        try await Task.sleep(until: wake, clock: .continuous)
+                    }
+                }
+            } catch { return }
+        }
+    }
+
+    func stop() {
+        cityTask?.cancel()
+        cityTask = nil
+        cityAnchor = nil
+        requestID = UUID()
+        radarTask?.cancel()
+        weatherTask?.cancel()
+        tripTask?.cancel()
+        routePathTask?.cancel()
+        radarTask = nil
+        weatherTask = nil
+        weatherToken = UUID()
+        tripTask = nil
+        routePathTask = nil
+        locationManager?.stop()
+        locationManager = nil
+        isFollowingUser = false
+    }
+
+    func refreshAll() async {
+        async let radar: () = refreshRadar(forcePaths: true)
+        async let weather: () = refreshWeatherIfNeeded(force: true)
+        _ = await (radar, weather)
+    }
+
+    func refreshRadar(forcePaths: Bool = false) async {
+        guard let viewport, viewport.intersectsServiceArea else { return }
+        let token = UUID()
+        requestID = token
+        if vehicles.isEmpty && errorMessage == nil { feedState = .loading }
+        do {
+            let tracking = followedVehicleID != nil && radarSource == .vbb
+            let result = try await transitService.radar(in: viewport, followingBackup: tracking)
+            guard requestID == token else { return }
+            try Task.checkCancellation()
+            if radarSource != result.source {
+                routePathTask?.cancel()
+                radarSource = result.source
+                if followedVehicleID != nil { followedVehicleID = nil }
+            }
+            let previousPaths = Dictionary(vehicles.map { ($0.id, $0.movementPath) }, uniquingKeysWith: { first, _ in first })
+            let currentArea = self.viewport ?? viewport
+            let updatedVehicles = result.vehicles.filter { currentArea.contains($0.coordinate) }.map { vehicle -> Vehicle in
+                var vehicle = vehicle
+                if vehicle.movementPath.count >= 2 { return vehicle }
+                vehicle.movementPath = routePathCache[vehicle.id] ?? previousPaths[vehicle.id] ?? []
+                return vehicle
+            }
+            let ids = Set(updatedVehicles.map(\.id))
+            routePathCache = routePathCache.filter { ids.contains($0.key) }
+            routePathRetryAfter = routePathRetryAfter.filter { ids.contains($0.key) }
+            vehicles = updatedVehicles
+            lastUpdated = Date()
+            realtimeUpdatedAt = result.realtimeUpdatedAt
+            feedState = .live
+            errorMessage = nil
+            if result.source != .europe { scheduleRoutePathUpdates(force: forcePaths) }
+        } catch is CancellationError {
+            return
+        } catch {
+            guard requestID == token, !Task.isCancelled else { return }
+            let message: String
+            if !viewport.center.inBerlin {
+                message = "Transitous is unavailable. " + error.localizedDescription
+            } else if case ServiceError.httpStatus(503) = error {
+                message = "Both vehicle feeds are unavailable."
+            } else if (error as? URLError)?.code == .timedOut {
+                message = "Neither vehicle feed responded successfully."
+            } else {
+                message = error.localizedDescription
+            }
+            feedState = .stale(message)
+            errorMessage = message + (vehicles.isEmpty ? " Retrying automatically." : " Showing last known positions.")
+        }
+    }
+
+    /// Trip polylines contain the actual road geometry; radar only supplies fixes.
+    /// Hydrate a small visible batch at a time so path loading never blocks live updates.
+    private func scheduleRoutePathUpdates(force: Bool) {
+        guard routePathTask == nil else { return }
+        let now = Date()
+        let candidates = mapVehicles.filter { vehicle in
+            guard !force else { return true }
+            guard vehicle.movementPath.count < 2 else { return false }
+            return routePathRetryAfter[vehicle.id].map { $0 <= now } ?? true
+        }
+        let selectedVehicleID = self.selectedVehicleID
+        let selectedLineID = self.selectedLineID
+        let routeLineIDs = self.routeLineIDs
+        let batch = candidates.sorted { lhs, rhs in
+            func priority(_ vehicle: Vehicle) -> Int {
+                if vehicle.id == selectedVehicleID { return 0 }
+                if vehicle.line.id == selectedLineID { return 1 }
+                if routeLineIDs?.contains(vehicle.line.id) == true { return 2 }
+                return 3
+            }
+            return priority(lhs) < priority(rhs)
+        }.prefix(5)
+        guard !batch.isEmpty else { return }
+
+        routePathTask = Task { [weak self] in
+            defer { self?.routePathTask = nil }
+            var resolvedPaths: [String: [Coordinate]] = [:]
+            for vehicle in batch {
+                guard let self, !Task.isCancelled else { return }
+                guard self.mapVehicles.contains(where: { $0.id == vehicle.id }) else { continue }
+                do {
+                    let trip = try await self.transitService.trip(id: vehicle.id)
+                    try Task.checkCancellation()
+                    guard trip.path.count >= 2 else { continue }
+                    resolvedPaths[vehicle.id] = trip.path
+                    self.routePathCache[vehicle.id] = trip.path
+                    self.routePathRetryAfter.removeValue(forKey: vehicle.id)
+                } catch {
+                    if !Task.isCancelled {
+                        self.routePathRetryAfter[vehicle.id] = Date().addingTimeInterval(60)
+                    }
+                }
+            }
+            guard let self, !Task.isCancelled, !resolvedPaths.isEmpty else { return }
+            self.vehicles = self.vehicles.map { vehicle in
+                guard let path = resolvedPaths[vehicle.id] else { return vehicle }
+                var updated = vehicle
+                updated.movementPath = path
+                return updated
+            }
+        }
+    }
+
+    func refreshWeatherIfNeeded(force: Bool = false) async {
+        let coordinate = Coordinate(visibleRegion.center)
+        if !force, let lastWeatherCoordinate, let lastWeatherUpdate,
+           Date().timeIntervalSince(lastWeatherUpdate) < 600,
+           lastWeatherCoordinate.clCoordinate.distance(to: coordinate.clCoordinate) < 5_000 {
+            return
+        }
+        let token = UUID()
+        weatherToken = token
+        do {
+            let reading = try await weatherService.currentWeather(at: coordinate.clCoordinate)
+            guard token == weatherToken, !Task.isCancelled else { return }
+            weather = reading
+            lastWeatherCoordinate = coordinate
+            lastWeatherUpdate = Date()
+        } catch is CancellationError {
+            return
+        } catch {
+            guard token == weatherToken else { return }
+            if Date().timeIntervalSince(weather?.observedAt ?? .distantPast) > 1800 { weather = nil }
+        }
+    }
+
+    func toggleProduct(_ product: TransitProduct) {
+        customizedModes = true
+        if enabledProducts.contains(product) {
+            if enabledProducts.count > 1 { enabledProducts.remove(product) }
+        } else {
+            enabledProducts.insert(product)
+        }
+        if let selectedLineID, !activeLines.contains(where: { $0.id == selectedLineID }) {
+            self.selectedLineID = nil
+        }
+    }
+
+    func filterToRoute(_ route: RouteSuggestion?) {
+        guard let route else {
+            routeLineIDs = nil
+            return
+        }
+        routeLineIDs = Set(route.legs.compactMap { leg in
+            leg.kind == .transit ? leg.line?.id : nil
+        })
+        selectedLineID = nil
+        selectedVehicleID = nil
+        selectedTrip = nil
+        tripTask?.cancel()
+        isLoadingTrip = false
+        errorMessage = nil
+    }
+
+    func selectLine(_ line: TransitLine?) {
+        selectedLineID = line?.id
+        selectedVehicleID = nil
+        selectedTrip = nil
+        if let line, let first = displayedVehicles.first(where: { $0.line.id == line.id }) {
+            focusCoordinate = first.coordinate
+        }
+    }
+
+    func openVehicle(id: String) {
+        selectedVehicleID = id
+        activeSheet = .vehicle(id)
+        loadTrip(id: id)
+    }
+
+    func loadTrip(id: String) {
+        tripTask?.cancel()
+        isLoadingTrip = true
+        selectedTrip = nil
+        tripTask = Task { [weak self] in
+            defer { self?.isLoadingTrip = false }
+            do {
+                guard let self else { return }
+                let trip = try await self.transitService.trip(id: id)
+                try Task.checkCancellation()
+                if trip.path.count >= 2, !id.hasPrefix("eu:") {
+                    self.routePathCache[id] = trip.path
+                    if let index = self.vehicles.firstIndex(where: { $0.id == id }) {
+                        self.vehicles[index].movementPath = trip.path
+                    }
+                }
+                self.selectedTrip = trip
+            } catch is CancellationError {
+                return
+            } catch {
+                self?.errorMessage = "Trip details could not be loaded. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func closeSheet() {
+        activeSheet = nil
+        selectedVehicleID = nil
+        selectedStopID = nil
+        selectedTrip = nil
+        tripTask?.cancel()
+    }
+
+    func loadNearby(at coordinate: CLLocationCoordinate2D) async {
+        isLoadingNearby = true
+        defer { isLoadingNearby = false }
+        do {
+            nearbyStops = try await transitService.nearbyStops(at: coordinate)
+            errorMessage = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = "Nearby stops could not be loaded. \(error.localizedDescription)"
+        }
+    }
+
+    func openStop(_ stop: NearbyStop) {
+        selectedStopID = stop.id
+        activeSheet = .stop(stop.id)
+    }
+
+    func loadDepartures(stopID: String) async {
+        isLoadingDepartures = true
+        departures = []
+        defer { isLoadingDepartures = false }
+        do {
+            departures = try await transitService.departures(stopID: stopID)
+            errorMessage = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            errorMessage = "Departures could not be loaded. \(error.localizedDescription)"
+        }
+    }
+
+    func focusOnSelectedTrip() {
+        if let coordinate = selectedVehicle?.coordinate ?? selectedTrip?.currentLocation ?? selectedTrip?.path.first {
+            focusCoordinate = coordinate
+        }
+        // Dismiss the sheet but preserve the selected trip and its full map path.
+        activeSheet = nil
+        selectedStopID = nil
+    }
+}
+
+private extension CLLocationCoordinate2D {
+    func distance(to other: CLLocationCoordinate2D) -> CLLocationDistance {
+        CLLocation(latitude: latitude, longitude: longitude)
+            .distance(from: CLLocation(latitude: other.latitude, longitude: other.longitude))
+    }
+}

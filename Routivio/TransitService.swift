@@ -1,0 +1,242 @@
+import CoreLocation
+import Foundation
+
+enum ServiceError: LocalizedError {
+    case invalidURL
+    case httpStatus(Int)
+    case decodingFailed
+    case emptyResponse
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidURL: return "The service address could not be created."
+        case .httpStatus(let code): return "The service returned HTTP \(code). Please try again shortly."
+        case .decodingFailed: return "The service response was not in the expected format."
+        case .emptyResponse: return "No information is available for this selection."
+        }
+    }
+}
+
+enum RadarSource: String, Sendable {
+    case europe = "Transitous", vbb = "VBB", bvg = "BVG"
+
+    var endpoint: URL {
+        switch self {
+        case .europe: return URL(string: "https://api.transitous.org/api/v6")!
+        case .vbb: return URL(string: "https://v6.vbb.transport.rest")!
+        case .bvg: return URL(string: "https://v6.bvg.transport.rest")!
+        }
+    }
+
+    // The two upstream systems assign different IDs to the same trip.
+    static let bvgPrefix = "bvg:"
+}
+
+struct RadarUpdate: Sendable {
+    let vehicles: [Vehicle]
+    let realtimeUpdatedAt: Date?
+    let source: RadarSource
+}
+
+actor TransitService {
+    let session: URLSession
+    var europeCache: EuropeWindow?
+    private let baseURL = RadarSource.vbb.endpoint
+    private var retryPrimaryAt: ContinuousClock.Instant?
+    private let cooldown: Duration
+
+    init(session: URLSession = .shared, cooldown: Duration = .seconds(90)) {
+        self.cooldown = cooldown
+        self.session = session
+    }
+
+    func radar(in viewport: RadarViewport, followingBackup: Bool = false) async throws -> RadarUpdate {
+        guard viewport.intersectsServiceArea else { throw ServiceError.emptyResponse }
+        if !viewport.center.inBerlin { return try await europeanRadar(viewport) }
+        // Don't repeatedly pay the primary timeout, or interrupt an active
+        // VBB follow session just because the cooldown has elapsed.
+        let useBackup = followingBackup || (retryPrimaryAt.map { $0 > .now } ?? false)
+        let order: [RadarSource] = useBackup ? [.vbb, .bvg] : [.bvg, .vbb]
+        for source in order {
+            try Task.checkCancellation()
+            do {
+                let update = try await positions(in: viewport, from: source)
+                try Task.checkCancellation()
+                if source == .bvg { retryPrimaryAt = nil }
+                return update
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                    throw CancellationError()
+                }
+                if source == .bvg { retryPrimaryAt = .now.advanced(by: cooldown) }
+                if source == order.last { throw error }
+            }
+        }
+        throw ServiceError.emptyResponse
+    }
+
+    private func positions(in viewport: RadarViewport, from source: RadarSource) async throws -> RadarUpdate {
+        let url = source.endpoint.appendingPathComponent("radar")
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "north", value: String(viewport.north)),
+            URLQueryItem(name: "west", value: String(viewport.west)),
+            URLQueryItem(name: "south", value: String(viewport.south)),
+            URLQueryItem(name: "east", value: String(viewport.east)),
+            URLQueryItem(name: "results", value: "160"),
+            URLQueryItem(name: "duration", value: "30"),
+            URLQueryItem(name: "frames", value: "0"),
+            URLQueryItem(name: "polylines", value: "false"),
+            URLQueryItem(name: "language", value: "en"),
+            URLQueryItem(name: "pretty", value: "false")
+        ]
+        let response: RadarResponseDTO = try await fetch(components, cachePolicy: .reloadIgnoringLocalCacheData,
+                                                          timeout: source == .bvg ? 8 : 6)
+        let timestamp = response.realtimeDataUpdatedAt.map { Date(timeIntervalSince1970: Double($0)) }
+        if let timestamp, !(-300...60).contains(timestamp.timeIntervalSinceNow) {
+            throw ServiceError.emptyResponse
+        }
+        let prefix = source == .bvg ? RadarSource.bvgPrefix : ""
+        let vehicles = response.movements.compactMap { $0.vehicle(prefix: prefix) }
+        if !response.movements.isEmpty && vehicles.isEmpty { throw ServiceError.decodingFailed }
+        // An empty viewport is a successful read, even if every reported
+        // vehicle is outside the pitched map's visible footprint.
+        return RadarUpdate(vehicles: vehicles.filter { viewport.contains($0.coordinate) },
+                           realtimeUpdatedAt: timestamp, source: source)
+    }
+
+    func nearbyStops(at coordinate: CLLocationCoordinate2D) async throws -> [NearbyStop] {
+        if !Coordinate(coordinate).inBerlin { return try await europeanStops(Coordinate(coordinate)) }
+        var components = URLComponents(url: baseURL.appendingPathComponent("locations/nearby"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "latitude", value: String(format: "%.6f", coordinate.latitude)),
+            URLQueryItem(name: "longitude", value: String(format: "%.6f", coordinate.longitude)),
+            URLQueryItem(name: "results", value: "20"),
+            URLQueryItem(name: "distance", value: "2000"),
+            URLQueryItem(name: "stops", value: "true"),
+            URLQueryItem(name: "poi", value: "false"),
+            URLQueryItem(name: "language", value: "en"),
+            URLQueryItem(name: "pretty", value: "false")
+        ]
+        let response: [StopDTO] = try await fetch(components)
+        return response.compactMap { $0.nearbyModel() }
+    }
+
+    func departures(stopID: String) async throws -> [Departure] {
+        if stopID.hasPrefix("eu:") { return try await europeanDepartures(String(stopID.dropFirst(3))) }
+        var components = URLComponents(
+            url: baseURL.appendingPathComponent("stops/\(stopID)/departures"),
+            resolvingAgainstBaseURL: false
+        )
+        components?.queryItems = [
+            URLQueryItem(name: "duration", value: "60"),
+            URLQueryItem(name: "results", value: "40"),
+            URLQueryItem(name: "remarks", value: "false"),
+            URLQueryItem(name: "language", value: "en"),
+            URLQueryItem(name: "pretty", value: "false")
+        ]
+        let response: DeparturesResponseDTO = try await fetch(components, cachePolicy: .reloadIgnoringLocalCacheData)
+        return response.departures.map { $0.model() }
+    }
+
+    func trip(id: String) async throws -> TripDetails {
+        if id.hasPrefix("eu:") { return try await europeanTrip(String(id.dropFirst(3))) }
+        let isBVG = id.hasPrefix(RadarSource.bvgPrefix)
+        let rawID = isBVG ? String(id.dropFirst(RadarSource.bvgPrefix.count)) : id
+        let host = isBVG ? RadarSource.bvg.endpoint : baseURL
+        guard let segment = rawID.addingPercentEncoding(withAllowedCharacters: Self.pathComponentAllowed),
+              !segment.isEmpty, var components = URLComponents(url: host, resolvingAgainstBaseURL: false)
+        else { throw ServiceError.invalidURL }
+        components.percentEncodedPath = "/trips/" + segment
+        components.queryItems = [
+            URLQueryItem(name: "stopovers", value: "true"),
+            URLQueryItem(name: "remarks", value: "false"),
+            URLQueryItem(name: "polyline", value: "true"),
+            URLQueryItem(name: "language", value: "en"),
+            URLQueryItem(name: "pretty", value: "false")
+        ]
+        let response: TripResponseDTO = try await fetch(components)
+        return response.trip.model(prefix: isBVG ? RadarSource.bvgPrefix : "")
+    }
+
+    func journeys(from origin: CLLocationCoordinate2D, to destination: PlaceResult) async throws -> [RouteSuggestion] {
+        if !Coordinate(origin).inBerlin || !destination.coordinate.inBerlin {
+            return try await europeanRoutes(Coordinate(origin), destination.coordinate)
+        }
+        var components = URLComponents(url: baseURL.appendingPathComponent("journeys"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "from.latitude", value: String(format: "%.6f", origin.latitude)),
+            URLQueryItem(name: "from.longitude", value: String(format: "%.6f", origin.longitude)),
+            URLQueryItem(name: "from.address", value: "Start"),
+            URLQueryItem(name: "to.latitude", value: String(format: "%.6f", destination.coordinate.latitude)),
+            URLQueryItem(name: "to.longitude", value: String(format: "%.6f", destination.coordinate.longitude)),
+            URLQueryItem(name: "to.address", value: destination.name),
+            URLQueryItem(name: "results", value: "4"),
+            URLQueryItem(name: "stopovers", value: "true"),
+            URLQueryItem(name: "polylines", value: "true"),
+            URLQueryItem(name: "remarks", value: "false"),
+            URLQueryItem(name: "language", value: "en"),
+            URLQueryItem(name: "pretty", value: "false")
+        ]
+        let response: JourneysResponseDTO = try await fetch(components, cachePolicy: .reloadIgnoringLocalCacheData)
+        return response.journeys.compactMap {
+            $0.model(origin: Coordinate(origin), destination: destination.coordinate)
+        }
+    }
+
+    private func fetch<T: Decodable>(_ components: URLComponents?, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy, timeout: TimeInterval = 35) async throws -> T {
+        guard let url = components?.url else { throw ServiceError.invalidURL }
+        var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeout)
+        request.setValue("Routivio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw ServiceError.httpStatus(http.statusCode)
+        }
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw ServiceError.decodingFailed
+        }
+    }
+
+    private static let pathComponentAllowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+}
+
+struct WeatherService: Sendable {
+    private let session: URLSession
+
+    init(session: URLSession = .shared) {
+        self.session = session
+    }
+
+    func currentWeather(at coordinate: CLLocationCoordinate2D) async throws -> Weather {
+        var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
+        components?.queryItems = [
+            URLQueryItem(name: "latitude", value: String(format: "%.5f", coordinate.latitude)),
+            URLQueryItem(name: "longitude", value: String(format: "%.5f", coordinate.longitude)),
+            URLQueryItem(name: "current", value: "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day"),
+            URLQueryItem(name: "temperature_unit", value: "celsius"),
+            URLQueryItem(name: "timeformat", value: "unixtime")
+        ]
+        guard let url = components?.url else { throw ServiceError.invalidURL }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25)
+        request.setValue("Routivio-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw ServiceError.httpStatus(http.statusCode)
+        }
+        do {
+            let response = try JSONDecoder().decode(WeatherResponseDTO.self, from: data)
+            let reading = response.current.model()
+            guard response.units.temperature == "°C", let time = reading.observedAt,
+                  (-1800...300).contains(time.timeIntervalSinceNow) else { throw ServiceError.decodingFailed }
+            return reading
+        } catch {
+            throw ServiceError.decodingFailed
+        }
+    }
+}

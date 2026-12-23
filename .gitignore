@@ -1,0 +1,19 @@
+.DS_Store
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.ipa
+*.dSYM.zip
+
+# Private signing overrides, diagnostics and build products
+/Local.xcconfig
+/Build/
+/.ios-build/
+*.log
+*.xcarchive
+*.xcresult
+*.mobileprovision
+*.p12
+.env
+.env.*

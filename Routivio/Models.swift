@@ -1,0 +1,314 @@
+import CoreLocation
+import Foundation
+
+struct Coordinate: Hashable, Codable, Sendable {
+    let latitude: Double
+    let longitude: Double
+
+    var clCoordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
+
+    init(latitude: Double, longitude: Double) {
+        self.latitude = latitude
+        self.longitude = longitude
+    }
+
+    init(_ coordinate: CLLocationCoordinate2D) {
+        self.init(latitude: coordinate.latitude, longitude: coordinate.longitude)
+    }
+}
+
+enum TransitProduct: String, Codable, CaseIterable, Identifiable, Sendable {
+    case suburban, subway, tram, bus, ferry, regional, express, unknown
+
+    var id: String { rawValue }
+
+    static let berlinLocal: Set<TransitProduct> = [.suburban, .subway, .tram, .bus, .ferry]
+
+    var title: String {
+        switch self {
+        case .suburban: return "S-Bahn"
+        case .subway: return "U-Bahn"
+        case .tram: return "Tram"
+        case .bus: return "Bus"
+        case .ferry: return "Ferry"
+        case .regional: return "Regional"
+        case .express: return "Express"
+        case .unknown: return "Other"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .suburban, .regional, .express: return "train.side.front.car"
+        case .subway: return "tram.fill.tunnel"
+        case .tram: return "tram.fill"
+        case .bus: return "bus.fill"
+        case .ferry: return "ferry.fill"
+        case .unknown: return "point.topleft.down.to.point.bottomright.curvepath.fill"
+        }
+    }
+
+    var mapIconName: String {
+        switch self {
+        case .suburban, .regional, .express: return "TransportSBahn3D"
+        case .subway: return "TransportUBahn3D"
+        case .tram: return "TransportTram3D"
+        case .bus: return "TransportBus3D"
+        case .ferry: return "TransportFerry3D"
+        case .unknown: return "TransportBus3D"
+        }
+    }
+
+    init(apiValue: String?) {
+        self = TransitProduct(rawValue: apiValue ?? "") ?? .unknown
+    }
+}
+
+struct TransitLine: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let product: TransitProduct
+    let operatorName: String?
+    let colorHex: String?
+
+    var displayName: String { name.isEmpty ? product.title : name }
+}
+
+struct Stopover: Identifiable, Hashable, Sendable {
+    let id: String
+    let stopID: String
+    let name: String
+    let coordinate: Coordinate?
+    let arrival: Date?
+    let plannedArrival: Date?
+    let departure: Date?
+    let plannedDeparture: Date?
+    let arrivalDelay: Int?
+    let departureDelay: Int?
+    let platform: String?
+
+    var effectiveDate: Date? { arrival ?? departure ?? plannedArrival ?? plannedDeparture }
+    var delay: Int? { arrivalDelay ?? departureDelay }
+}
+
+struct TimedContinuation: Hashable, Sendable {
+    let path: [Coordinate]
+    let duration: TimeInterval
+}
+
+struct Vehicle: Identifiable, Hashable, Sendable {
+    let id: String
+    let line: TransitLine
+    let direction: String
+    var coordinate: Coordinate
+    var bearing: Double? = nil
+    let nextStopovers: [Stopover]
+    var movementPath: [Coordinate]
+    var segmentTime: DateInterval? = nil
+    var continuation: TimedContinuation? = nil
+
+    var nextStop: Stopover? { nextStopovers.first }
+    var delay: Int? { nextStop?.delay }
+}
+
+struct VehiclePath: Identifiable, Hashable, Sendable {
+    let id: String
+    let lineName: String
+    let product: TransitProduct
+    let colorHex: String?
+    let coordinates: [Coordinate]
+}
+
+struct NearbyStop: Identifiable, Hashable, Sendable {
+    let id: String
+    let name: String
+    let coordinate: Coordinate
+    let distance: Int?
+    let products: Set<TransitProduct>
+}
+
+struct Departure: Identifiable, Hashable, Sendable {
+    let id: String
+    let tripID: String
+    let line: TransitLine
+    let direction: String
+    let when: Date?
+    let plannedWhen: Date?
+    let delay: Int?
+    let platform: String?
+
+    var isLive: Bool { when != nil }
+}
+
+struct TripDetails: Identifiable, Hashable, Sendable {
+    let id: String
+    let line: TransitLine
+    let direction: String
+    let stopovers: [Stopover]
+    let path: [Coordinate]
+    let currentLocation: Coordinate?
+}
+
+struct Weather: Hashable, Sendable {
+    let temperature: Double
+    let apparentTemperature: Double
+    let weatherCode: Int
+    let windSpeed: Double
+    let isDay: Bool
+    let observedAt: Date?
+
+    var summary: String {
+        switch weatherCode {
+        case 0: return "Clear"
+        case 1, 2: return "Partly cloudy"
+        case 3: return "Overcast"
+        case 45, 48: return "Fog"
+        case 51...57: return "Drizzle"
+        case 61...67: return "Rain"
+        case 71...77: return "Snow"
+        case 80...82: return "Showers"
+        case 85, 86: return "Snow showers"
+        case 95...99: return "Thunderstorm"
+        default: return "Local weather"
+        }
+    }
+
+    var symbol: String {
+        switch weatherCode {
+        case 0: return isDay ? "sun.max.fill" : "moon.fill"
+        case 1, 2: return isDay ? "cloud.sun.fill" : "cloud.moon.fill"
+        case 3: return "cloud.fill"
+        case 45, 48: return "cloud.fog.fill"
+        case 51...67, 80...82: return "cloud.rain.fill"
+        case 71...77, 85, 86: return "cloud.snow.fill"
+        case 95...99: return "cloud.bolt.rain.fill"
+        default: return "cloud.fill"
+        }
+    }
+}
+
+enum FeedState: Equatable {
+    case idle
+    case loading
+    case live
+    case stale(String)
+
+    var title: String {
+        switch self {
+        case .idle: return "Connecting"
+        case .loading: return "Updating"
+        case .live: return "Live"
+        case .stale: return "Last known"
+        }
+    }
+}
+
+enum MapAppearance: String, CaseIterable, Identifiable {
+    case realistic, satellite, flat
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .realistic: return "3D Standard"
+        case .satellite: return "3D Satellite"
+        case .flat: return "Flat"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .realistic: return "building.2.fill"
+        case .satellite: return "globe.europe.africa.fill"
+        case .flat: return "map.fill"
+        }
+    }
+}
+
+enum AppSheet: Identifiable, Hashable {
+    case lines
+    case nearby
+    case about
+    case vehicle(String)
+    case stop(String)
+    case search
+    case routes
+    case routeDetails
+
+    var id: String {
+        switch self {
+        case .lines: return "lines"
+        case .nearby: return "nearby"
+        case .about: return "about"
+        case .vehicle(let id): return "vehicle-\(id)"
+        case .stop(let id): return "stop-\(id)"
+        case .search: return "search"
+        case .routes: return "routes"
+        case .routeDetails: return "route-details"
+        }
+    }
+}
+
+enum DateParser {
+    private static let fractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+
+    private static let standard: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }()
+
+    static func date(_ value: String?) -> Date? {
+        guard let value else { return nil }
+        return fractional.date(from: value) ?? standard.date(from: value)
+    }
+
+    static func localDate(_ value: String?) -> Date? {
+        guard let value else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]
+        formatter.timeZone = .current
+        return formatter.date(from: value)
+    }
+}
+
+// Radar accepts a rectangle. The screen footprint can be a trapezoid
+// on a pitched map, so also check each fix against its four edges.
+struct RadarViewport: Equatable, Sendable {
+    let corners: [Coordinate]
+    let north, south, east, west: Double
+
+    init(corners: [Coordinate]) {
+        self.corners = corners
+        north = (corners.map(\.latitude).max() ?? 0)
+        south = (corners.map(\.latitude).min() ?? 0)
+        east = (corners.map(\.longitude).max() ?? 0)
+        west = (corners.map(\.longitude).min() ?? 0)
+    }
+
+    var center: Coordinate { Coordinate(latitude:(north+south)/2, longitude:(east+west)/2) }
+    var tooWide: Bool { north-south > 0.12 || east-west > 0.20 }
+    var intersectsServiceArea: Bool {
+        north > south && east > west && !tooWide && center.inEurope
+    }
+
+    func contains(_ point: Coordinate) -> Bool {
+        guard point.latitude >= south, point.latitude <= north,
+              point.longitude >= west, point.longitude <= east else { return false }
+        var positive = false, negative = false
+        for i in corners.indices {
+            let a = corners[i], b = corners[(i+1) % corners.count]
+            let cross = (b.longitude-a.longitude)*(point.latitude-a.latitude)
+                - (b.latitude-a.latitude)*(point.longitude-a.longitude)
+            if cross > 0 { positive = true }
+            if cross < 0 { negative = true }
+            if positive && negative { return false }
+        }
+        return true
+    }
+}
