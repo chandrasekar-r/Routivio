@@ -19,7 +19,7 @@ Explore public transport on a moving map. Follow a bus through Berlin, check the
 | Platform | Map and navigation | Build guide |
 | --- | --- | --- |
 | iOS 17+ | 3D Apple Maps, live vehicle tracking, transit, walking and driving | [Xcode](BUILD_ON_MAC.md) |
-| Android 8.0+ preview | OpenStreetMap, animated vehicles, nearby departures and transit routes | [Build an APK](Android/README.md) |
+| Android 8.0+ preview | 3D buildings and vehicles, follow camera, nearby departures and transit routes | [Build an APK](Android/README.md) |
 
 ## Try it on iPhone or iPad
 
@@ -66,7 +66,7 @@ The app requests a bounding box around the visible area and clips vehicles to th
 
 ## Location and data services
 
-Location access is optional and foreground-only. Routivio does not maintain a location history. Browsing can send map bounds, stop or trip identifiers, approximate weather coordinates and journey endpoints to the relevant providers. On iOS, Apple handles maps, city lookups, place search, walking and driving directions. Android uses its system geocoder and caches OpenStreetMap tiles locally.
+Location access is optional and foreground-only. Routivio does not maintain a location history. Browsing can send map bounds, stop or trip identifiers, approximate weather coordinates and journey endpoints to the relevant providers. On iOS, Apple handles maps, city lookups, place search, walking and driving directions. Android uses its system geocoder and caches OpenStreetMap and OpenFreeMap tiles locally.
 
 The public [Transitous API](https://transitous.org/api/) is for light, noncommercial, open-source use. Before distributing a fork, give it its own contact URL in the User-Agent and review provider terms. See [Transitous sources](https://transitous.org/sources/), [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and [all service credits](CREDITS.md).
 

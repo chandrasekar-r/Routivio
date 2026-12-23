@@ -97,15 +97,27 @@ public final class MainActivity extends Activity implements LocationListener {
             map.center=new Geo(state.getDouble("x"),state.getDouble("y"));map.zoom=state.getDouble("z");
             followGPS=state.getBoolean("gps");map.mask=state.getInt("mask");
         }
+        map.tilted=getPreferences(0).getBoolean("tilted",true);
+        if(state!=null)map.bearing=state.getDouble("bearing");
         map.animate=getPreferences(0).getBoolean("animate",true);
         surface.addView(map,-1,-1);
         LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.VERTICAL);
+        TextView tilt=button(map.tilted?"2D":"3D",PANEL,()->{});
+        tilt.setOnClickListener(v->{
+            map.tilted=!map.tilted;
+            map.bearing=0;
+            getPreferences(0).edit().putBoolean("tilted",map.tilted).apply();
+            tilt.setText(map.tilted?"2D":"3D");
+            map.invalidate();viewport();
+        });
+        controls.addView(tilt,dp(52),dp(48));
         controls.addView(button("+",PANEL,()->map.zoomBy(1)),dp(48),dp(48));
         controls.addView(button("−",PANEL,()->map.zoomBy(-1)),dp(48),dp(48));
         controls.addView(button("GPS",LIME,this::locate),dp(52),dp(52));
         FrameLayout.LayoutParams tools=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);
-        tools.setMargins(0,0,dp(12),dp(38));surface.addView(controls,tools);
-        TextView credits=label("© OpenStreetMap contributors  ·  Transitous sources",11,Color.WHITE);
+        tools.setMargins(0,0,dp(12),dp(55));surface.addView(controls,tools);
+        TextView credits=label("© OpenStreetMap contributors · Transitous sources\nOpenFreeMap · © OpenMapTiles",10,Color.WHITE);
+        credits.setSingleLine(false);credits.setMaxLines(2);
         credits.setBackgroundColor(0xe6071123);credits.setPadding(dp(9),dp(7),dp(9),dp(7));
         credits.setOnClickListener(v->about());
         surface.addView(credits,new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.START));
@@ -122,7 +134,7 @@ public final class MainActivity extends Activity implements LocationListener {
     }
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);b.putDouble("x",map.center.x);b.putDouble("y",map.center.y);
-        b.putDouble("z",map.zoom);b.putBoolean("gps",followGPS);b.putInt("mask",map.mask);
+        b.putDouble("bearing",map.bearing);b.putDouble("z",map.zoom);b.putBoolean("gps",followGPS);b.putInt("mask",map.mask);
     }
     @Override protected void onStart(){super.onStart();active=true;subscribe();viewport();}
     @Override protected void onStop(){
@@ -252,9 +264,10 @@ public final class MainActivity extends Activity implements LocationListener {
     }
     private void about(){
         String[] urls={"https://www.openstreetmap.org/copyright","https://transitous.org/sources/","https://v6.bvg.transport.rest/",
-                "https://v6.vbb.transport.rest/","https://open-meteo.com/","https://github.com/chandrasekar-r/Routivio"};
+                "https://v6.vbb.transport.rest/","https://open-meteo.com/","https://github.com/chandrasekar-r/Routivio",
+                "https://openfreemap.org/","https://www.openmaptiles.org/"};
         choose("Routivio · Data and credits",Arrays.asList("© OpenStreetMap contributors","Transitous sources","BVG via transport.rest",
-                "VBB via transport.rest","Weather by Open-Meteo","Source and privacy"),i->{
+                "VBB via transport.rest","Weather by Open-Meteo","Source and privacy","OpenFreeMap","© OpenMapTiles"),i->{
             try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(urls[i])));}
             catch(ActivityNotFoundException e){toast(urls[i]);}
         });

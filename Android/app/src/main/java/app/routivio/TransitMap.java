@@ -16,7 +16,26 @@ final class TransitMap extends View {
     final MainActivity host;
     final float density;
     Geo center=Geo.at(52.521,13.412), gps;
-    double zoom=15;
+    double zoom=16.25,bearing;
+    boolean tilted=true;
+    private double twist;
+    private final Scene scene=new Scene();
+    private final Matrix transform=new Matrix();
+    private Camera3D camera;
+    private double lastBearing;
+    private boolean lastTilt;
+    private Camera3D view(){
+        double pixels=scale();
+        if(camera==null || camera.center!=center || lastBearing!=bearing || lastTilt!=tilted ||
+                camera.scale!=pixels || camera.cx*2!=getWidth() || camera.cy*2!=getHeight()){
+            camera=new Camera3D(center,pixels,getWidth(),getHeight(),tilted?Math.toRadians(48):0,bearing);
+            lastBearing=bearing;lastTilt=tilted;
+        }
+        return camera;
+    }
+    private final LruCache<String,Buildings> cityTiles=new LruCache<>(10);
+    private final ExecutorService cityWorker=Executors.newSingleThreadExecutor();
+    private String template;
     int mask=31;
     boolean animate=true;
     String lineFilter;
@@ -37,10 +56,14 @@ final class TransitMap extends View {
     private final RectF[] labels=new RectF[160];
     private int shown;
     private double scale() { return 256*density*Math.pow(2,zoom); }
-    private float x(Geo q) { return (float)((q.x-center.x)*scale()+getWidth()/2.0); }
-    private float y(Geo q) { return (float)((q.y-center.y)*scale()+getHeight()/2.0); }
-    Geo corner(int sign) {
-        return new Geo(center.x+sign*getWidth()/2/scale(),center.y+sign*getHeight()/2/scale());
+    private float x(Geo q){return camera.x(q);}
+    private float y(Geo q){return camera.y(q);}
+    Geo corner(int sign){return sign<0?view().min:view().max;}
+    private void anchor(Geo before,float x,float y){
+        Geo after=view().unproject(x,y);
+        center=new Geo(Math.max(0,Math.min(1,center.x+before.x-after.x)),
+                Math.max(0,Math.min(1,center.y+before.y-after.y)));
+        changed();
     }
     public TransitMap(Context context) {
         super(context);
@@ -53,15 +76,13 @@ final class TransitMap extends View {
         gestures=new GestureDetector(context,new GestureDetector.SimpleOnGestureListener(){
             @Override public boolean onDown(MotionEvent e){return true;}
             @Override public boolean onScroll(MotionEvent a,MotionEvent b,float dx,float dy){
-                if(!pinch.isInProgress()) {
-                    center=new Geo(Math.max(0,Math.min(1,center.x+dx/scale())),
-                            Math.max(0,Math.min(1,center.y+dy/scale())));
-                    changed();
-                }
+                if(!pinch.isInProgress() && b.getPointerCount()==1)
+                    anchor(view().unproject(b.getX()+dx,b.getY()+dy),b.getX(),b.getY());
                 return true;
             }
             @Override public boolean onDoubleTap(MotionEvent e){zoomBy(1);return true;}
             @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                view();
                 Actor nearest=null;
                 double best=30*density;
                 for(Actor v:visible) {
@@ -75,7 +96,10 @@ final class TransitMap extends View {
         });
         pinch=new ScaleGestureDetector(context,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
             @Override public boolean onScale(ScaleGestureDetector d){
-                zoomBy(Math.log(d.getScaleFactor())/Math.log(2));
+                float x=d.getFocusX(),y=d.getFocusY();
+                Geo before=view().unproject(x,y);
+                zoom=Math.max(5,Math.min(19,zoom+Math.log(d.getScaleFactor())/Math.log(2)));
+                anchor(before,x,y);
                 return true;
             }
         });
@@ -84,89 +108,41 @@ final class TransitMap extends View {
     // onSingleTapConfirmed calls performClick after ruling out a double tap.
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent e) {
+        if(e.getPointerCount()==2){
+            double angle=Math.atan2(e.getY(1)-e.getY(),e.getX(1)-e.getX());
+            if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
+                float x=(e.getX()+e.getX(1))/2,y=(e.getY()+e.getY(1))/2;
+                Geo before=view().unproject(x,y);
+                bearing-=angle-twist;
+                anchor(before,x,y);
+            }
+            twist=angle;
+        }
         pinch.onTouchEvent(e);gestures.onTouchEvent(e);return true;
     }
     @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
         if(w>0 && h>0) post(host::viewport);
     }
     void zoomBy(double amount){zoom=Math.max(5,Math.min(19,zoom+amount));changed();}
-    void go(Geo point) { center=point;zoom=15;lineFilter=null;route=null;changed(); }
+    void go(Geo point) { center=point;zoom=16.25;bearing=0;lineFilter=null;route=null;changed(); }
     void changed() {
         followId=null;
         host.followGPS=false;
         invalidate();
         host.viewport();
     }
-    void shutdown(){tiles.shutdownNow();}
+    void shutdown(){tiles.shutdownNow();cityWorker.shutdownNow();}
     void clear(){actors.clear();segments.clear();visible.clear();invalidate();}
 
     // Each fix starts at the model's current rendered position. Interpolate
     // along the shape when both endpoints match, otherwise use a short chord.
-    static final class Actor {
-        Transit.Ride ride;
-        Geo position,origin;
-        Geo.Path path;
-        double a,b,heading,speed,ratio,cadence=5;
-        long began;
-        boolean moving;
-        Actor(Transit.Ride r,long now){ride=r;position=r.fix;began=now;}
-        void accept(Transit.Ride r,long now,boolean animate,Geo.Path cached) {
-            Geo oldFix=ride.fix;
-            ride=r;
-            if(oldFix.distance(r.fix)<1e-10)return;
-            double seconds=(now-began)/1000.0;
-            if(seconds>=2) cadence=Math.max(5,Math.min(15,Math.max(seconds,cadence*0.8+seconds*0.2)));
-            began=now;
-            origin=position;
-            double gap=origin.meters(r.fix);
-            if(!animate || gap>900 || gap<0.45){position=r.fix;moving=false;speed=0;return;}
-            path=r.path!=null?r.path:cached;
-            if(path!=null){
-                a=path.nearest(origin);b=path.nearest(r.fix);
-                if(path.point(a).meters(origin)>35 || path.point(b).meters(r.fix)>35 ||
-                        Math.abs(b-a)*path.length>origin.distance(r.fix)*3) path=null;
-            }
-            if(path==null){path=new Geo.Path(origin,r.fix);a=0;b=1;}
-            ratio=speed*(cadence+7.5)/gap;
-            moving=true;
-        }
-        void sample(long now,long wall,boolean animate) {
-            if(ride.fix==null){
-                double t=(wall-ride.start)/(double)(ride.end-ride.start);
-                if(!animate) t=Math.floor((wall-ride.start)/5000.0)*5000/(ride.end-ride.start);
-                position=ride.path.point(t);
-                face(ride.path.point(t-.01),ride.path.point(t+.01),true);
-                return;
-            }
-            if(!moving)return;
-            double dt=(now-began)/1000.0;
-            if(!animate || dt>=cadence+7.5){moving=false;position=ride.fix;speed=0;return;}
-            double t=Geo.progress(dt,cadence,ratio);
-            double f=a+(b-a)*t;
-            Geo q=path.point(f);
-            double bias=Math.pow(Math.max(0,1-dt/2),2);
-            Geo start=path.point(a);
-            Geo finish=path.point(b);
-            double exitBias=Math.pow(Math.max(0,1-(cadence+7.5-dt)/2),2);
-            position=new Geo(q.x+(origin.x-start.x)*bias+(ride.fix.x-finish.x)*exitBias,
-                    q.y+(origin.y-start.y)*bias+(ride.fix.y-finish.y)*exitBias);
-            speed=origin.meters(ride.fix)*(Geo.progress(dt+.01,cadence,ratio)-t)*100;
-            double step=Math.copySign(Math.min(.02,0.00000025/Math.max(1e-10,path.length)),b-a);
-            face(path.point(f-step),path.point(f+step),false);
-        }
-        void face(Geo from,Geo to,boolean instant) {
-            if(from.distance(to)<1e-12)return;
-            double delta=Math.atan2(to.x-from.x,from.y-to.y)-heading;
-            heading+=Math.atan2(Math.sin(delta),Math.cos(delta))*(instant?1:.18);
-        }
-    }
     void accept(Transit.Batch batch) {
-        long now=SystemClock.elapsedRealtime();
+        long now=SystemClock.uptimeMillis();
         Set<String> keep=new HashSet<>();
         nextSegmentUpdate=0;
         segments.clear();
         for(Transit.Ride r:batch.rides) {
-            if(r.fix==null){segments.add(r);continue;}
+            if(r.fix==null){segments.add(r);keep.add(r.id);continue;}
             keep.add(r.id);
             Actor v=actors.get(r.id);
             if(v==null)actors.put(r.id,new Actor(r,now));
@@ -185,55 +161,73 @@ final class TransitMap extends View {
     private void updateSegments(long wall){
         if(segments.isEmpty())return;
         if(wall<nextSegmentUpdate)return;
-        nextSegmentUpdate=wall+250;
+        nextSegmentUpdate=Long.MAX_VALUE;
+        long now=SystemClock.uptimeMillis();
         Set<String> keep=new HashSet<>();
-        for(Transit.Ride r:segments) if(wall>=r.start && wall<r.end && keep.add(r.id)) {
+        for(Transit.Ride r:segments){
+            if(wall<r.start){nextSegmentUpdate=Math.min(nextSegmentUpdate,r.start);continue;}
+            if(wall>=r.end || !keep.add(r.id))continue;
+            nextSegmentUpdate=Math.min(nextSegmentUpdate,r.end);
             Actor old=actors.get(r.id);
-            if(old==null || old.ride!=r)actors.put(r.id,new Actor(r,wall));
+            if(old==null)actors.put(r.id,new Actor(r,now));
+            else old.segment(r,now,wall);
+            if(r.id.equals(followId))route=r.path;
+        }
+        // A scheduled dwell can separate two segments of the same journey.
+        // Keep its last model at the stop until the departure.
+        for(Transit.Ride r:segments){
+            if(wall<r.start && actors.containsKey(r.id))keep.add(r.id);
         }
         actors.keySet().retainAll(keep);
         if(followId!=null && !keep.contains(followId)) followId=null;
     }
     private long nextSegmentUpdate;
-    private long lastFollow;
+    private long lastFollow,lastDraw;
     @Override protected void onDraw(Canvas c) {
-        long now=SystemClock.elapsedRealtime(),wall=System.currentTimeMillis();
+        // Use the display timestamp so variable work before draw does not change speed.
+        long now=getDrawingTime(),wall=System.currentTimeMillis()-(SystemClock.uptimeMillis()-now);
         updateSegments(wall);
         visible.clear();
+        double dt=Math.min(.05,Math.max(0,now-lastDraw)*.001);
+        lastDraw=now;
+        boolean moving=false;
         Actor tracking=actors.get(followId);
         if(tracking!=null && (mask & (1<<tracking.ride.mode))!=0) {
             tracking.sample(now,wall,animate);
-            center=tracking.position;
+            double diff=tracking.heading-bearing;
+            double turn=tilted && tracking.oriented?Math.atan2(Math.sin(diff),Math.cos(diff)):0;
+            if(animate && (Math.abs(turn)>.003 || center.distance(tracking.position)*scale()>.1)){
+                center=center.toward(tracking.position,-Math.expm1(-10*dt));
+                bearing+=turn*-Math.expm1(-4*dt);
+                moving=true;
+            }else center=tracking.position;
             if(now-lastFollow>5000){lastFollow=now;post(host::followViewport);}
         }
-        boolean moving=false;
+        view();
         for(Actor v:actors.values()) {
             Transit.Ride r=v.ride;
             if((mask & (1<<r.mode))==0 || (lineFilter!=null && !lineFilter.equals(r.line)))continue;
             if(v!=tracking)v.sample(now,wall,animate);
-            if(v.moving || r.fix==null) moving=true;
+            if(v.moving || v.recovering || (r.fix==null && wall<r.end)) moving=true;
             float px=x(v.position),py=y(v.position);
             if(px>=0 && py>=0 && px<=getWidth() && py<=getHeight())visible.add(v);
         }
         drawTiles(c);
+        if(!scene.cached(camera)){scene.clear();if(tilted && zoom>=15.75)loadCity();}
+        scene.city(c,camera,tracking!=null);
         if(route!=null) line(c,route,0xffc2fa32);
         if(gps!=null){
             p.setColor(Color.WHITE);c.drawCircle(x(gps),y(gps),9*density,p);
             p.setColor(0xff3495ff);c.drawCircle(x(gps),y(gps),6*density,p);
         }
         if(shown!=visible.size()){shown=visible.size();post(()->host.count(shown));}
+        visible.sort(depthOrder);
+        for(Actor v:visible)scene.vehicle(c,v.position,v.heading,v.ride.mode,COLORS[v.ride.mode],density,v==tracking);
         int labelCount=0;
         for(Actor v:visible) {
             float px=x(v.position),py=y(v.position);
-            c.save();c.translate(px,py);c.scale(density,density);
-            c.rotate((float)Math.toDegrees(v.heading));
             int color=COLORS[v.ride.mode];
-            p.setColor(0x80000000);c.drawRoundRect(-6,-11,9,16,3,3,p);
-            p.setColor(v.ride.mode==0?0xffffca18:color);c.drawRoundRect(-7,-14,7,14,2,2,p);
-            p.setColor(0xff142035);c.drawRect(-6,-12,6,-8,p);
-            for(int i=-6;i<=9;i+=5){c.drawRect(-6,i,-4,i+3,p);c.drawRect(4,i,6,i+3,p);}
-            p.setColor(0xffeef3ff);c.drawRoundRect(-3,-6,3,11,1,1,p);
-            c.restore();
+            py-=density*(v==tracking?33:16);
             p.setTextSize(11*density);p.setTextAlign(Paint.Align.CENTER);p.setFakeBoldText(true);
             float w=p.measureText(v.ride.line)/2+7*density;
             rect.set(px-w,py-39*density,px+w,py-19*density);
@@ -249,21 +243,30 @@ final class TransitMap extends View {
         if(moving && animate)postInvalidateOnAnimation();
         else if(!segments.isEmpty())postInvalidateDelayed(1000);
     }
+    private final Comparator<Actor> depthOrder=Comparator.comparingDouble(v->camera.depth(v.position));
     private final Path trace=new Path();
     private void line(Canvas c,Geo.Path path,int color){
+        c.save();c.concat(transform);
         trace.rewind();
         for(int i=0;i<path.points.length;i++){
             Geo q=path.points[i];
-            if(i==0)trace.moveTo(x(q),y(q));else trace.lineTo(x(q),y(q));
+            float dx=(float)((q.x-center.x)*camera.scale),dy=(float)((q.y-center.y)*camera.scale);
+            if(i==0)trace.moveTo(dx,dy);else trace.lineTo(dx,dy);
         }
         p.setColor(color);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(3*density);
-        c.drawPath(trace,p);p.setStyle(Paint.Style.FILL);
+        c.drawPath(trace,p);c.restore();p.setStyle(Paint.Style.FILL);
     }
     private void drawTiles(Canvas c){
-        int z=(int)zoom,n=1<<z;
-        double size=scale()/n, left=center.x*n-getWidth()/2/size,top=center.y*n-getHeight()/2/size;
-        for(int i=Math.max(0,(int)left);i<n && (i-left)*size<getWidth();i++)
-            for(int j=Math.max(0,(int)top);j<n && (j-top)*size<getHeight();j++){
+        int z=(int)zoom;
+        // Bound tile count on tablets and rotated, pitched viewports.
+        while(z>1 && (2+(camera.max.x-camera.min.x)*(1<<z))*
+                (2+(camera.max.y-camera.min.y)*(1<<z))>64)z--;
+        int n=1<<z;
+        transform.setValues(camera.ground);
+        c.save();c.concat(transform);
+        double size=camera.scale/n,left=center.x*n,top=center.y*n;
+        for(int i=Math.max(0,(int)(camera.min.x*n));i<n && i<=camera.max.x*n;i++)
+            for(int j=Math.max(0,(int)(camera.min.y*n));j<n && j<=camera.max.y*n;j++){
                 String key=z+"/"+i+"/"+j;
                 Bitmap tile=images.get(key);
                 if(tile==null) {
@@ -275,6 +278,51 @@ final class TransitMap extends View {
                 rect.set(px,py,px+(float)size+.5f,py+(float)size+.5f);
                 c.drawBitmap(tile,null,rect,base);
             }
+        c.restore();
+    }
+    private void loadCity(){
+        int n=16384;
+        for(int i=Math.max(0,(int)(camera.min.x*n));i<n && i<=camera.max.x*n;i++)
+            for(int j=Math.max(0,(int)(camera.min.y*n));j<n && j<=camera.max.y*n;j++){
+                String key="city/"+i+"/"+j;
+                Buildings b=cityTiles.get(key);
+                if(b!=null)scene.add(b);
+                else if(!cityWorker.isShutdown() && !loading.contains(key)
+                        && failures.getOrDefault(key,0L)<SystemClock.elapsedRealtime())requestCity(key,i,j);
+            }
+    }
+    private void requestCity(String key,int x,int y){
+        loading.add(key);
+        cityWorker.execute(()->{
+            Buildings result=null;
+            try{
+                if(template==null){
+                    org.json.JSONObject info=(org.json.JSONObject)Transit.fetch("https://tiles.openfreemap.org/planet");
+                    template=info.getJSONArray("tiles").getString(0);
+                }
+                if(!template.startsWith("https://tiles.openfreemap.org/"))throw new java.io.IOException();
+                String url=template.replace("{z}","14").replace("{x}",String.valueOf(x)).replace("{y}",String.valueOf(y));
+                HttpURLConnection conn=(HttpURLConnection)new URL(url).openConnection();
+                conn.setRequestProperty("User-Agent",Transit.UA);
+                conn.setConnectTimeout(6000);conn.setReadTimeout(10000);
+                try(InputStream in=conn.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){
+                    byte[] buf=new byte[16384];
+                    int len;
+                    while((len=in.read(buf))!=-1){
+                        if(out.size()+len>4000000)throw new java.io.IOException();
+                        out.write(buf,0,len);
+                    }
+                    result=new Buildings(out.toByteArray(),x,y);
+                }finally{conn.disconnect();}
+            }catch(Exception ignored){template=null;}
+            Buildings tile=result;
+            post(()->{
+                loading.remove(key);
+                if(tile!=null){cityTiles.put(key,tile);failures.remove(key);}
+                else {failures.put(key,SystemClock.elapsedRealtime()+60000);postDelayed(()->{scene.dirty();invalidate();},61000);}
+                scene.dirty();invalidate();
+            });
+        });
     }
     private void loadTile(String key){
         loading.add(key);

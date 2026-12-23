@@ -1,6 +1,6 @@
 # Routivio for Android
 
-This native Java preview targets Android 8.0 and newer. It uses a flat OpenStreetMap basemap and draws animated vehicles with Android Canvas. See the [iOS version](../README.md) for the MapKit 3D view.
+This native Java preview targets Android 8.0 and newer. Its perspective camera projects OpenStreetMap streets, extruded OpenFreeMap building footprints and shaded vehicle models onto Android Canvas. Buildings appear at street level (zoom 15.75 and closer) where geometry is available. Vehicles and route lines draw above the city for visibility.
 
 ## Build a debug APK
 
@@ -24,24 +24,30 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## Explore
 
 1. Allow foreground location access, or stay on the Berlin overview. Use **GPS** to return to your position.
-2. Drag the map or pinch to zoom. Zoom closer if the header asks you to. Tap **Where to? → Explore cities** to try another region without a geocoder.
-3. Tap a vehicle to follow its movement or isolate its line. Use **Lines** and **Modes** to filter the map. **Settings** includes an animation toggle and a way to clear filters.
+2. Drag to pan, pinch to zoom or twist two fingers to rotate. Tap **2D** or **3D** to switch perspective and reset north. Zoom closer if the header asks you to. Tap **Where to? → Explore cities** to try another region without a geocoder.
+3. Tap a vehicle to follow its movement or isolate its line. In 3D, the follow camera eases into turns. Use **Lines** and **Modes** to filter the map. **Settings** includes an animation toggle and a way to clear filters.
 4. Choose **Nearby** for departures around the map center. Search for a destination to plan transit journeys from the map center. Times use the device time zone.
 
 ## Data and limitations
 
 Berlin uses BVG radar with VBB as a fallback. The app fetches route geometry separately for buses and selected trips. If geometry is unavailable, vehicles move directly between fixes. Outside Berlin, the app estimates movement from Transitous timetables and available delays. Some regions have no service data.
 
-The app requests only foreground location permissions. The Android geocoder handles place and city searches. Tile requests reveal the viewed region to OpenStreetMap, and the HTTP cache stores tiles on the device. Open-Meteo gets rounded map coordinates. Transit providers receive the area, stop, trip or route endpoints needed for a request. See the [service credits](../CREDITS.md).
+The app requests only foreground location permissions. The Android geocoder handles place and city searches. Tile requests reveal the viewed region to OpenStreetMap and OpenFreeMap, and the HTTP cache stores tiles on the device. Open-Meteo gets rounded map coordinates. Transit providers receive the area, stop, trip or route endpoints needed for a request. See the [service credits](../CREDITS.md).
 
-The Android preview has no tilted 3D buildings, satellite view, dedicated walking or driving directions, or full trip stopover sheet. Place search depends on an Android geocoding service. Use public endpoints lightly and review their terms before distributing a fork.
+The Android preview has no satellite view, dedicated walking or driving directions, or full trip stopover sheet. Place search depends on an Android geocoding service. Use public endpoints lightly and review their terms before distributing a fork.
 
-## Offline geometry check
+## Animation
 
-Run from the Android directory with JDK 17. This checks map projection, route decoding, position matching and delayed reports without an emulator.
+Vehicle motion uses the display clock, samples the route ahead and behind the vehicle to steer, and carries speed into the next live report. A delayed Berlin bus report gets 7.5 seconds of gentle braking after the expected update. The bus stops at the last confirmed fix. Estimated trips keep their heading between scheduled segments.
+
+## Offline geometry and motion checks
+
+Run from the Android directory with JDK 17 and the Android SDK. These tests cover projection, matching, simulated 60/90/120 Hz turns, a 1.26 second interruption and segment changes. They do not measure device frame rates.
 
 ```sh
 out=$(mktemp -d)
-javac -d "$out" app/src/main/java/app/routivio/Geo.java tests/GeoTest.java
+sdk="$ANDROID_HOME/platforms/android-34/android.jar"
+javac -cp "$sdk" -d "$out" app/src/main/java/app/routivio/{Actor,Buildings,Camera3D,Geo,Transit}.java tests/{Geo,Scene}Test.java
 java -ea -cp "$out" app.routivio.GeoTest
+java -ea -cp "$out:$sdk" app.routivio.SceneTest
 ```
