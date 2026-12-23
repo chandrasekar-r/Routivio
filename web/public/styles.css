@@ -37,8 +37,9 @@ h3{margin:0 0 6px;font-size:clamp(20px,2.1vw,26px);letter-spacing:-.02em}
 
 /* hero */
 .hero{position:relative;min-height:100svh;display:flex;align-items:center;justify-content:center;text-align:center;overflow:hidden;padding:100px 20px 88px}
-.hero-bg{position:absolute;inset:0;width:100%;height:100%}
-.hero-glow{position:absolute;inset:0;background:radial-gradient(ellipse 72% 56% at 50% 50%,rgba(5,8,13,.15),rgba(5,8,13,.82) 78%),linear-gradient(to bottom,rgba(5,8,13,.35) 0%,transparent 22%,transparent 76%,var(--bg) 100%);pointer-events:none}
+.hero-bg{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+.hero-bg img{width:100%;height:100%;object-fit:cover;opacity:.58;filter:saturate(.9) contrast(1.06)}
+.hero-glow{position:absolute;inset:0;background:radial-gradient(ellipse 74% 58% at 50% 48%,rgba(5,8,13,.22),rgba(5,8,13,.86) 78%),linear-gradient(to bottom,rgba(5,8,13,.55) 0%,transparent 22%,transparent 72%,var(--bg) 100%);pointer-events:none}
 .hero-inner{position:relative;max-width:1080px}
 .sub{margin:20px auto 32px;max-width:600px;font-size:clamp(17px,2.2vw,23px);color:#c9d2e0;letter-spacing:-.01em}
 .cta{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
@@ -80,38 +81,13 @@ h3{margin:0 0 6px;font-size:clamp(20px,2.1vw,26px);letter-spacing:-.02em}
 /* features */
 .features{padding:96px 20px}
 .bento{max-width:1120px;margin:0 auto;display:grid;gap:16px;grid-template-columns:1fr}
-.tile{display:flex;flex-direction:column;overflow:hidden;background:linear-gradient(180deg,#0f1724,#0a0f18);border:1px solid var(--line);border-radius:26px}
-.tile-art{position:relative;height:168px;overflow:hidden;display:flex;align-items:center;justify-content:center;border-bottom:1px solid rgba(255,255,255,.05);background:radial-gradient(circle at 50% 60%,rgba(255,255,255,.03),transparent 70%)}
-.tile-body{padding:22px 24px 26px;display:flex;flex-direction:column;gap:4px}
-.tile-body p{margin:0;color:var(--muted);font-size:15.5px;line-height:1.5;max-width:460px}
-.tile-icon{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:rgba(204,255,87,.10);border:1px solid rgba(204,255,87,.22);color:var(--lime);margin-bottom:10px}
+.tile{display:flex;flex-direction:column;overflow:hidden;background:linear-gradient(180deg,#0f1724,#0a0f18);border:1px solid var(--line);border-radius:24px}
+.tile-body{padding:26px 26px 24px;display:flex;flex-direction:column;gap:8px;height:100%}
+.tile-body p{margin:0;color:var(--muted);font-size:15.5px;line-height:1.55}
+.tile-body code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;color:#d6e0ee;background:rgba(255,255,255,.06);padding:2px 6px;border-radius:6px}
+.tile-icon{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(204,255,87,.10);border:1px solid rgba(204,255,87,.22);color:var(--lime);margin-bottom:6px}
 .tile-icon svg{width:20px;height:20px}
-
-/* radar visual */
-.radar-rings{position:relative;width:200px;height:200px;display:flex;align-items:center;justify-content:center}
-.radar-rings i{position:absolute;border:1px solid rgba(204,255,87,.24);border-radius:50%}
-.radar-rings i:nth-child(1){width:64px;height:64px}
-.radar-rings i:nth-child(2){width:124px;height:124px}
-.radar-rings i:nth-child(3){width:184px;height:184px}
-.radar-rings .sweep{position:absolute;width:184px;height:184px;border-radius:50%;background:conic-gradient(from 0deg,rgba(204,255,87,.28),transparent 30%);animation:spin 4.5s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-.rbadge{position:absolute;font:800 11px/1 -apple-system,sans-serif;padding:5px 8px;border-radius:7px;color:#fff;border:1.5px solid rgba(255,255,255,.75);box-shadow:0 4px 14px rgba(0,0,0,.5)}
-.rbadge.suburban{background:var(--suburban);left:calc(50% - 76px);top:40px}
-.rbadge.subway{background:var(--subway);left:calc(50% + 42px);top:30px}
-.rbadge.tram{background:var(--tram);left:calc(50% + 50px);top:106px}
-
-/* europe visual */
-.city-pills{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:0 16px}
-.city-pills span{padding:7px 14px;border-radius:999px;border:1px solid rgba(255,184,74,.38);color:var(--est);font-weight:700;font-size:14px;background:rgba(255,184,74,.08)}
-
-/* native visual */
-.zero-stat{display:flex;flex-direction:column;align-items:center;line-height:1}
-.zero-stat span{font-size:74px;font-weight:800;letter-spacing:-.06em;background:linear-gradient(180deg,#fff 20%,#78859a 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
-.zero-stat small{margin-top:6px;font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
-
-/* privacy visual */
-.shield-badge{width:76px;height:76px;border-radius:22px;display:flex;align-items:center;justify-content:center;background:linear-gradient(145deg,rgba(204,255,87,.22),rgba(61,220,132,.10));border:1px solid rgba(204,255,87,.38);color:var(--lime);box-shadow:0 0 48px rgba(204,255,87,.22)}
-.shield-badge svg{width:38px;height:38px}
+.tile-meta{margin-top:auto;padding-top:14px;border-top:1px solid rgba(255,255,255,.07);font-size:12.5px;font-weight:600;letter-spacing:.02em;color:#a8b6ca}
 
 .platforms{max-width:1120px;margin:16px auto 0;display:grid;gap:14px;grid-template-columns:1fr}
 .platforms a{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:20px 24px;border-radius:22px;border:1px solid var(--line);background:#0b111b;text-decoration:none;transition:border-color .2s,transform .2s}
@@ -120,9 +96,8 @@ h3{margin:0 0 6px;font-size:clamp(20px,2.1vw,26px);letter-spacing:-.02em}
 .plat-ic{width:22px;height:22px;color:#e4ebf5;flex:0 0 auto}
 .platforms strong{font-size:18px;letter-spacing:-.02em}
 .plat-cta{color:var(--lime);font-weight:600;font-size:14.5px;white-space:nowrap}
-@media (min-width:820px){
-  .bento{grid-template-columns:repeat(3,1fr)}
-  .tile.big{grid-column:span 2}
+@media (min-width:740px){
+  .bento{grid-template-columns:repeat(2,1fr)}
   .platforms{grid-template-columns:1fr 1fr}
 }
 
@@ -219,7 +194,7 @@ section[id]{scroll-margin-top:0}
 @media (prefers-reduced-motion:reduce){
   html{scroll-behavior:auto}
   .js .reveal{opacity:1;transform:none;transition:none}
-  .radar-rings .sweep,.scrollcue .ic{animation:none}
+  .scrollcue .ic{animation:none}
   .showcase{height:auto}
   .stage{position:relative;height:88vh}
   .beat{transition:none}

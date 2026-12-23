@@ -1,4 +1,4 @@
-/* Routivio launch page: hero motion backdrop, scroll-scrubbed showcase, reveals, device tilt. */
+/* Routivio launch page: scroll-scrubbed showcase, reveals, device tilt. */
 (function () {
   "use strict";
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -21,88 +21,6 @@
   } else {
     reveals.forEach((el) => el.classList.add("in"));
   }
-
-  /* ---------- hero backdrop: glowing transit lines with moving vehicles ---------- */
-  (function hero() {
-    const c = document.getElementById("hero-bg");
-    if (!c) return;
-    const ctx = c.getContext("2d");
-    let W = 0, H = 0, dpr = 1, routes = [], raf = 0, running = false, visible = true;
-    const COLORS = ["#ccff57", "#3ddc84", "#4aa8ff", "#ff5a52", "#b06cf0", "#ffb84a"];
-    function build() {
-      routes = [];
-      const n = W < 700 ? 8 : 12;
-      for (let i = 0; i < n; i++) {
-        const y0 = (i + 0.5) / n * H + (Math.random() - 0.5) * H * 0.1;
-        const pts = [];
-        const segs = 5;
-        let x = -W * 0.08, y = y0;
-        pts.push([x, y]);
-        for (let s = 0; s < segs; s++) {
-          x += W * 1.16 / segs;
-          const ny = clamp(y + (Math.random() - 0.5) * H * 0.24, H * 0.06, H * 0.94);
-          const mx = x - W * 0.06;
-          pts.push([mx, y]);
-          pts.push([mx + Math.min(Math.abs(ny - y), W * 0.12), ny]);
-          y = ny;
-        }
-        pts.push([W * 1.08, y]);
-        const vehicles = [];
-        const k = 2;
-        for (let v = 0; v < k; v++) vehicles.push({ t: (v * 0.5 + Math.random() * 0.3) % 1, speed: 0.0008 + Math.random() * 0.0012 });
-        routes.push({ pts, color: COLORS[i % COLORS.length], vehicles, width: 1.6 + Math.random() * 1.2 });
-      }
-    }
-    function pointAt(pts, t) {
-      const lens = [];
-      let total = 0;
-      for (let i = 1; i < pts.length; i++) { const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); lens.push(d); total += d; }
-      let target = t * total;
-      for (let i = 0; i < lens.length; i++) {
-        if (target <= lens[i]) { const f = lens[i] ? target / lens[i] : 0; return [lerp(pts[i][0], pts[i + 1][0], f), lerp(pts[i][1], pts[i + 1][1], f)]; }
-        target -= lens[i];
-      }
-      return pts[pts.length - 1];
-    }
-    function resize() {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      W = c.clientWidth; H = c.clientHeight;
-      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      build();
-      draw(false);
-    }
-    function draw(advance) {
-      ctx.clearRect(0, 0, W, H);
-      for (const r of routes) {
-        ctx.beginPath();
-        r.pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-        ctx.strokeStyle = r.color; ctx.globalAlpha = 0.28; ctx.lineWidth = r.width; ctx.lineJoin = "round";
-        ctx.stroke();
-        for (const v of r.vehicles) {
-          if (advance) { v.t += v.speed; if (v.t > 1) v.t -= 1; }
-          const [x, y] = pointAt(r.pts, v.t);
-          ctx.globalAlpha = 0.45;
-          const [tx, ty] = pointAt(r.pts, Math.max(0, v.t - 0.06));
-          ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(x, y); ctx.lineWidth = 3.2; ctx.strokeStyle = r.color; ctx.stroke();
-          ctx.globalAlpha = 0.95;
-          ctx.shadowColor = r.color; ctx.shadowBlur = 16;
-          ctx.fillStyle = r.color;
-          ctx.beginPath(); ctx.arc(x, y, 3.6, 0, Math.PI * 2); ctx.fill();
-          ctx.shadowBlur = 0;
-        }
-      }
-      ctx.globalAlpha = 1;
-    }
-    function loop() { if (!running) return; draw(true); raf = requestAnimationFrame(loop); }
-    function start() { if (running || reduce || !visible || document.hidden) return; running = true; raf = requestAnimationFrame(loop); }
-    function stop() { running = false; cancelAnimationFrame(raf); }
-    window.addEventListener("resize", resize);
-    document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
-    if ("IntersectionObserver" in window) new IntersectionObserver((e) => { visible = e[0].isIntersecting; visible ? start() : stop(); }).observe(c);
-    resize();
-    start();
-  })();
 
   /* ---------- device parallax + 3D tilt ---------- */
   (function devices() {
@@ -180,7 +98,7 @@
 
     function beatsUpdate(p) {
       // 4 beats aligned to the 4 scenes: 0-25% Europe, 25-50% Berlin, 50-75% Vienna/Europe, 75-100% Native/Phones
-      const centers = [0.09, 0.37, 0.64, 0.91];
+      const centers = [0.10, 0.42, 0.71, 0.93];
       beats.forEach((b, i) => {
         const d = Math.abs(p - centers[i]);
         const width = i === 0 || i === 3 ? 0.19 : 0.15;
