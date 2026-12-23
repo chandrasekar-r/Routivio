@@ -1,0 +1,10 @@
+name = "routivio"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Static files in public/ are embedded into src/assets.generated.js by
+# "npm run bundle" (the deploy script runs it first).
+[[routes]]
+pattern = "routivio.rclabs.in"
+custom_domain = true

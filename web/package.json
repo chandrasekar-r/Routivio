@@ -1,0 +1,14 @@
+{
+  "name": "routivio-web",
+  "private": true,
+  "description": "Landing page and live transit map preview for routivio.rclabs.in",
+  "scripts": {
+    "bundle": "node scripts/bundle-assets.mjs",
+    "dev": "npm run bundle && wrangler dev",
+    "deploy": "npm run bundle && wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  },
+  "type": "module"
+}

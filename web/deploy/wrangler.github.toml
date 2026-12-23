@@ -1,0 +1,12 @@
+name = "routivio"
+main = "../src/github.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Commit of chandrasekar-r/Routivio whose web/public/ files are served.
+[vars]
+STATIC_REF = "REPLACE_WITH_COMMIT"
+
+[[routes]]
+pattern = "routivio.rclabs.in"
+custom_domain = true
