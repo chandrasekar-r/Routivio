@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Routivio" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#071123</item>
+        <item name="android:colorAccent">#C2FA32</item>
+        <item name="android:statusBarColor">#071123</item>
+        <item name="android:navigationBarColor">#071123</item>
+        <item name="android:windowSoftInputMode">adjustResize</item>
+    </style>
+</resources>

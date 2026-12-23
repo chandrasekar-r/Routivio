@@ -17,3 +17,10 @@ xcuserdata/
 *.p12
 .env
 .env.*
+.gradle/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+.idea/

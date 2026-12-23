@@ -1,0 +1,6 @@
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+rootProject.name = 'Routivio'
+include ':app'
+dependencyResolutionManagement { repositories { google(); mavenCentral() } }

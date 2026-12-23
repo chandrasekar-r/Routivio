@@ -14,6 +14,13 @@ Explore public transport on a moving map. Follow a bus through Berlin, check the
 
 <p align="center"><em>iOS simulator · Berlin and Vienna</em></p>
 
+## Choose a platform
+
+| Platform | Map and navigation | Build guide |
+| --- | --- | --- |
+| iOS 17+ | 3D Apple Maps, live vehicle tracking, transit, walking and driving | [Xcode](BUILD_ON_MAC.md) |
+| Android 8.0+ preview | OpenStreetMap, animated vehicles, nearby departures and transit routes | [Build an APK](Android/README.md) |
+
 ## Try it on iPhone or iPad
 
 Use a Mac with Xcode, an iOS 17 or newer simulator, and an internet connection. The app uses SwiftUI, MapKit and Core Animation with no external Swift packages.
@@ -28,7 +35,7 @@ Select the **Routivio** scheme and an iPhone simulator, then press **⌘R**. To 
 
 [Device signing, simulator commands and tests](BUILD_ON_MAC.md)
 
-## Explore the map
+## Explore the iOS map
 
 - **Find a city.** Search for a place, then tap the map icon beside the result. The header follows the visible map center. Zoom in to start loading vehicles.
 - **Follow a trip.** Tap a vehicle to see the next stop, available delays and platforms. Choose **Follow vehicle** to move the camera with it, or **Show trip on map** to inspect the route.
@@ -59,13 +66,13 @@ The app requests a bounding box around the visible area and clips vehicles to th
 
 ## Location and data services
 
-Location access is optional and foreground-only. Routivio does not maintain a location history. Browsing can send map bounds, stop or trip identifiers, approximate weather coordinates and journey endpoints to the relevant providers. On iOS, Apple handles maps, city lookups, place search, walking and driving directions.
+Location access is optional and foreground-only. Routivio does not maintain a location history. Browsing can send map bounds, stop or trip identifiers, approximate weather coordinates and journey endpoints to the relevant providers. On iOS, Apple handles maps, city lookups, place search, walking and driving directions. Android uses its system geocoder and caches OpenStreetMap tiles locally.
 
 The public [Transitous API](https://transitous.org/api/) is for light, noncommercial, open-source use. Before distributing a fork, give it its own contact URL in the User-Agent and review provider terms. See [Transitous sources](https://transitous.org/sources/), [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and [all service credits](CREDITS.md).
 
 ## Contributing
 
-Run the offline checks in [BUILD_ON_MAC.md](BUILD_ON_MAC.md) before submitting changes. For a transit issue, include the city, line, approximate local time, feed label and what you expected to see. Please remove home locations, device identifiers, signing details and private logs from reports.
+Run the [iOS checks](BUILD_ON_MAC.md) or [Android checks](Android/README.md) for the platform you changed. For a transit issue, include the city, line, approximate local time, feed label and what you expected to see. Please remove home locations, device identifiers, signing details and private logs from reports.
 
 ## License
 
