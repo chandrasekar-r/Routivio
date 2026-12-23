@@ -27,22 +27,34 @@
   function setStatus(state, text) { statusEl.dataset.state = state; statusText.textContent = text; }
   function showNote(text) { noteEl.hidden = !text; noteEl.textContent = text || ""; }
 
-  if (typeof maplibregl === "undefined") {
+  function unavailable(message) {
     setStatus("offline", "Map unavailable");
-    showNote("The map library could not be loaded.");
+    showNote(message);
+    countEl.textContent = "Map unavailable";
+    document.querySelectorAll("[data-city], [data-mode]").forEach(b => { b.disabled = true; });
+  }
+
+  if (typeof maplibregl === "undefined") {
+    unavailable("The map library could not be loaded. Reload to try again, or see the app screenshots below.");
     return;
   }
 
-  const map = new maplibregl.Map({
-    container: "livemap",
-    style: "https://tiles.openfreemap.org/styles/dark",
-    center: CITIES.berlin.center,
-    zoom: CITIES.berlin.zoom,
-    minZoom: 9,
-    maxZoom: 18,
-    cooperativeGestures: true,
-    attributionControl: { compact: true },
-  });
+  let map;
+  try {
+    map = new maplibregl.Map({
+      container: "livemap",
+      style: "https://tiles.openfreemap.org/styles/dark",
+      center: CITIES.berlin.center,
+      zoom: CITIES.berlin.zoom,
+      minZoom: 9,
+      maxZoom: 18,
+      cooperativeGestures: true,
+      attributionControl: { compact: true },
+    });
+  } catch (error) {
+    unavailable("This browser could not initialize the map. Try another browser or view the app screenshots below.");
+    return;
+  }
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   window.__routivioMap = map; // for debugging / checks
 
@@ -55,6 +67,8 @@
   function clearMarkers() {
     for (const m of markers.values()) m.marker.remove();
     markers.clear();
+    const ferryControl = document.querySelector('[data-mode="ferry"]');
+    if (ferryControl) ferryControl.hidden = true;
     closeDetail();
   }
 
@@ -102,7 +116,7 @@
     $("#d-delay-row").hidden = delay == null;
     $("#d-delay").textContent = delay || "";
     $("#d-src").textContent = city === "berlin"
-      ? (lastGood ? lastGood.label : "") + " · position reported by the operator feed"
+      ? (lastGood ? lastGood.label : "") + " · approximate position supplied by the radar feed"
       : "Estimated from Transitous timetable and route shape" + (d.realTime ? " (with realtime delays)" : "");
     detail.hidden = false;
   }
@@ -162,6 +176,8 @@
       if (!seen.has(id)) { m.marker.remove(); markers.delete(id); if (selected === id) closeDetail(); }
     }
     if (selected && markers.has(selected)) openDetail(selected);
+    const ferryControl = document.querySelector('[data-mode="ferry"]');
+    if (ferryControl) ferryControl.hidden = !list.some(v => v.mode === "ferry");
     applyFilters();
     if (!animating) { animating = true; requestAnimationFrame(tick); }
   }
@@ -264,5 +280,8 @@
     if (q && CITIES[q] && q !== "berlin") selectCity(q); else refresh();
   });
   // If the style fails to load, still try to fetch data so the status reflects the feed.
-  map.on("error", (e) => { if (e && e.error && /style/i.test(String(e.error.message || ""))) showNote("Map tiles could not be loaded."); });
+  map.on("error", (e) => { if (e && e.error && /style/i.test(String(e.error.message || ""))) {
+    if (!map.loaded()) setStatus("offline", "Map tiles unavailable");
+    showNote("Map tiles could not be loaded. Try reloading or view the app screenshots below.");
+  } });
 })();

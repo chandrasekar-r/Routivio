@@ -2,7 +2,7 @@
 
 Landing page for Routivio with an interactive live transit map preview. It runs as a
 Cloudflare Worker that serves the static files in `public/` and a small `/api/radar`
-proxy. There is no build step and no runtime framework.
+proxy. There is no runtime framework. The local bundle step embeds static assets in the default Worker. See [design research](DESIGN.md) for the landing-page rationale.
 
 ## Layout
 
@@ -47,6 +47,7 @@ cd web
 npm install
 npm run dev        # bundles public/ and starts wrangler dev (http://localhost:8787)
 curl "http://localhost:8787/api/radar?city=berlin"
+node scripts/check-landing.mjs  # verifies the embedded page and map hooks
 ```
 
 ## Deploy
