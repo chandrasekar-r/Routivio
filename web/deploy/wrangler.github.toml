@@ -5,7 +5,7 @@ workers_dev = true
 
 # Commit of chandrasekar-r/Routivio whose web/public/ files are served.
 [vars]
-STATIC_REF = "6c8187a3b9808c590406d33887288e41c8d36dbc"
+STATIC_REF = "3e4ea15b0e066ab65d6aa92bf934d484895821e6"
 
 [[routes]]
 pattern = "routivio.rclabs.in"
