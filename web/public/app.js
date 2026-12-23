@@ -89,7 +89,7 @@
     badge.textContent = d.line;
     badge.style.background = "";
     badge.style.color = "";
-    badge.className = "badge veh " + d.mode;
+    badge.className = "badge " + d.mode;
     if (d.color) { badge.style.background = d.color; if (d.textColor) badge.style.color = d.textColor; }
     $("#d-product").textContent = productLabel(d);
     const dirRow = $("#d-dir-row");

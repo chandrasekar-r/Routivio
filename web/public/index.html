@@ -13,7 +13,6 @@
 <meta property="og:url" content="https://routivio.rclabs.in/">
 <link rel="icon" href="/assets/mark.png" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
-<link rel="preload" href="/assets/showcase-poster.webp" as="image">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/vendor/maplibre-gl.css">
 <script>document.documentElement.classList.add("js")</script>
@@ -27,7 +26,10 @@
     <a href="#showcase">Showcase</a>
     <a href="#features">Features</a>
     <a href="#map">Live map</a>
-    <a class="pill" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">GitHub</a>
+    <a class="pill" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.87-.01-1.71-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
+      <span>GitHub</span>
+    </a>
   </nav>
 </header>
 
@@ -41,18 +43,26 @@
       <h1 id="hero-title" class="reveal">European transit<br><span class="grad">on a moving map.</span></h1>
       <p class="sub reveal">Every bus, tram and train, gliding across your city in real time.</p>
       <div class="cta reveal">
-        <a class="btn primary" href="#map">Explore Live Map</a>
-        <a class="btn ghost" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">Get on GitHub</a>
+        <a class="btn primary" href="#map">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+          <span>Explore Live Map</span>
+        </a>
+        <a class="btn ghost" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.87-.01-1.71-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
+          <span>Get on GitHub</span>
+        </a>
       </div>
     </div>
-    <a class="scrollcue reveal" href="#showcase" aria-label="Scroll to the showcase"><span></span>Scroll</a>
+    <a class="scrollcue reveal" href="#showcase" aria-label="Scroll to the showcase">
+      <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+      <span>Scroll</span>
+    </a>
   </section>
 
   <!-- SCROLL-SCRUBBED SHOWCASE -->
   <section class="showcase" id="showcase" aria-label="Routivio showcase">
-    <div class="stage">
-      <video id="film" class="film" muted playsinline preload="none" poster="/assets/showcase-poster.webp" aria-hidden="true" tabindex="-1"></video>
-      <canvas id="film-canvas" class="film" aria-hidden="true"></canvas>
+    <div class="stage" id="stage">
+      <video id="film" class="film" muted playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
       <div class="stage-shade" aria-hidden="true"></div>
 
       <div class="beats">
@@ -91,7 +101,7 @@
         <div class="phone-frame"><img src="/assets/berlin.webp" width="603" height="1311" loading="lazy" decoding="async" alt="Berlin with live BVG vehicles in the Routivio map"></div>
         <figcaption>Berlin · Live BVG</figcaption>
       </figure>
-      <figure class="phone tilt lead-phone" data-depth="1">
+      <figure class="phone tilt" data-depth="1">
         <div class="phone-frame"><img src="/assets/vienna.webp" width="603" height="1311" loading="lazy" decoding="async" alt="Vienna with estimated tram and bus positions"></div>
         <figcaption>Vienna · Estimated</figcaption>
       </figure>
@@ -107,29 +117,78 @@
     </div>
     <div class="bento">
       <article class="tile big reveal">
-        <div class="tile-visual radar" aria-hidden="true"><i></i><i></i><i></i><b class="v s">S7</b><b class="v u">U2</b><b class="v t">M10</b></div>
-        <h3>Live Berlin radar</h3>
-        <p>Live vehicle positions from BVG, with VBB as the backup feed.</p>
+        <div class="tile-art radar-art" aria-hidden="true">
+          <div class="radar-rings"><i></i><i></i><i></i><span class="sweep"></span></div>
+          <span class="rbadge suburban">S7</span>
+          <span class="rbadge subway">U2</span>
+          <span class="rbadge tram">M10</span>
+        </div>
+        <div class="tile-body">
+          <div class="tile-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
+          </div>
+          <h3>Live Berlin radar</h3>
+          <p>Live vehicle positions from BVG, with VBB as the backup feed.</p>
+        </div>
       </article>
+
       <article class="tile reveal">
-        <div class="tile-visual europe" aria-hidden="true"><span>Wien</span><span>München</span><span>Zürich</span></div>
-        <h3>Europe-wide motion</h3>
-        <p>Outside Berlin, Transitous timetables and route shapes estimate where each vehicle is.</p>
+        <div class="tile-art europe-art" aria-hidden="true">
+          <div class="city-pills"><span>Wien</span><span>München</span><span>Zürich</span></div>
+        </div>
+        <div class="tile-body">
+          <div class="tile-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          </div>
+          <h3>Europe-wide motion</h3>
+          <p>Outside Berlin, Transitous timetables and route shapes estimate where each vehicle is.</p>
+        </div>
       </article>
+
       <article class="tile reveal">
-        <div class="tile-visual fps" aria-hidden="true"><span>60</span><small>fps</small></div>
-        <h3>Native and smooth</h3>
-        <p>SwiftUI, MapKit and Core Animation. Zero external Swift packages.</p>
+        <div class="tile-art native-art" aria-hidden="true">
+          <div class="zero-stat"><span>0</span><small>external packages</small></div>
+        </div>
+        <div class="tile-body">
+          <div class="tile-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+          </div>
+          <h3>Native and smooth</h3>
+          <p>SwiftUI, MapKit and Core Animation. Zero external Swift packages.</p>
+        </div>
       </article>
+
       <article class="tile big reveal">
-        <div class="tile-visual privacy" aria-hidden="true"><span class="lock"></span></div>
-        <h3>Privacy-first location</h3>
-        <p>Location is optional and foreground-only. Routivio keeps no location history.</p>
+        <div class="tile-art privacy-art" aria-hidden="true">
+          <div class="shield-badge">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+        </div>
+        <div class="tile-body">
+          <div class="tile-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <h3>Privacy-first location</h3>
+          <p>Location is optional and foreground-only. Routivio keeps no location history.</p>
+        </div>
       </article>
     </div>
+
     <div class="platforms reveal">
-      <a href="https://github.com/chandrasekar-r/Routivio/blob/main/BUILD_ON_MAC.md" rel="noopener"><strong>iOS 17+</strong><span>Build with Xcode →</span></a>
-      <a href="https://github.com/chandrasekar-r/Routivio/blob/main/Android/README.md" rel="noopener"><strong>Android 8.0+ preview</strong><span>Build an APK →</span></a>
+      <a href="https://github.com/chandrasekar-r/Routivio/blob/main/BUILD_ON_MAC.md" rel="noopener">
+        <span class="plat-id">
+          <svg class="plat-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45z"/></svg>
+          <strong>iOS 17+</strong>
+        </span>
+        <span class="plat-cta">Build with Xcode →</span>
+      </a>
+      <a href="https://github.com/chandrasekar-r/Routivio/blob/main/Android/README.md" rel="noopener">
+        <span class="plat-id">
+          <svg class="plat-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18c.16-.31.04-.69-.26-.85-.29-.15-.65-.06-.83.22l-1.88 3.24a11.46 11.46 0 0 0-8.94 0L5.65 5.67c-.19-.28-.54-.37-.83-.22-.3.16-.42.54-.26.85l1.84 3.18C4.08 10.75 2.5 13.09 2.5 15.8h19c0-2.71-1.58-5.05-3.9-6.32zM8.5 13.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm7 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2zM5 17.5v3a1.5 1.5 0 0 0 3 0v-3H5zm11 0v3a1.5 1.5 0 0 0 3 0v-3h-3z"/></svg>
+          <strong>Android 8.0+ preview</strong>
+        </span>
+        <span class="plat-cta">Build an APK →</span>
+      </a>
     </div>
   </section>
 
@@ -150,20 +209,35 @@
         </div>
         <div class="status" id="status" role="status" aria-live="polite" data-state="loading"><span class="dot"></span><span id="status-text">Loading…</span></div>
       </div>
+
       <div class="modes" role="group" aria-label="Modes">
-        <button type="button" data-mode="suburban" aria-pressed="true"><i class="sw suburban"></i>S-Bahn</button>
-        <button type="button" data-mode="subway" aria-pressed="true"><i class="sw subway"></i>U-Bahn</button>
-        <button type="button" data-mode="tram" aria-pressed="true"><i class="sw tram"></i>Tram</button>
-        <button type="button" data-mode="bus" aria-pressed="true"><i class="sw bus"></i>Bus</button>
-        <button type="button" data-mode="regional" aria-pressed="true"><i class="sw regional"></i>Regional</button>
-        <button type="button" data-mode="ferry" aria-pressed="true" hidden><i class="sw ferry"></i>Ferry</button>
+        <button type="button" data-mode="suburban" aria-pressed="true">
+          <span class="m-ic suburban" aria-hidden="true">S</span><span>S-Bahn</span>
+        </button>
+        <button type="button" data-mode="subway" aria-pressed="true">
+          <span class="m-ic subway" aria-hidden="true">U</span><span>U-Bahn</span>
+        </button>
+        <button type="button" data-mode="tram" aria-pressed="true">
+          <span class="m-ic tram" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M12 3v3"/><rect x="6" y="6" width="12" height="11" rx="2"/><path d="M6 12h12"/><circle cx="9" cy="14.5" r=".7" fill="currentColor"/><circle cx="15" cy="14.5" r=".7" fill="currentColor"/><path d="m8 17-2 4"/><path d="m16 17 2 4"/></svg></span><span>Tram</span>
+        </button>
+        <button type="button" data-mode="bus" aria-pressed="true">
+          <span class="m-ic bus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="14" rx="2.5"/><path d="M4 11h16"/><circle cx="8" cy="14.5" r=".8" fill="currentColor"/><circle cx="16" cy="14.5" r=".8" fill="currentColor"/><path d="M7 18v2"/><path d="M17 18v2"/></svg></span><span>Bus</span>
+        </button>
+        <button type="button" data-mode="regional" aria-pressed="true">
+          <span class="m-ic regional" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14"/><circle cx="9" cy="13.5" r=".8" fill="currentColor"/><circle cx="15" cy="13.5" r=".8" fill="currentColor"/><path d="m8 17-2 4"/><path d="m16 17 2 4"/><path d="M7 20h10"/></svg></span><span>Regional</span>
+        </button>
+        <button type="button" data-mode="ferry" aria-pressed="true" hidden>
+          <span class="m-ic ferry" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18c2 1.2 4 1.2 6 0s4-1.2 6 0 4 1.2 4 0"/><path d="M5 15 3 10l9-3 9 3-2 5"/><path d="M12 7V4"/></svg></span><span>Ferry</span>
+        </button>
       </div>
 
       <div class="mapwrap">
         <div id="livemap" aria-label="Interactive transit map"></div>
         <div class="mapnote" id="mapnote" hidden></div>
         <aside class="detail" id="detail" hidden aria-live="polite">
-          <button type="button" class="close" id="detail-close" aria-label="Close vehicle details">×</button>
+          <button type="button" class="close" id="detail-close" aria-label="Close vehicle details">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
           <div class="detail-line"><span class="badge" id="d-line"></span><span id="d-product"></span></div>
           <dl>
             <div id="d-dir-row"><dt>Direction</dt><dd id="d-dir"></dd></div>
@@ -184,7 +258,10 @@
     <h2 id="closer-title" class="reveal">Watch your city move.</h2>
     <p class="reveal">Free and open source under the MIT License.</p>
     <div class="cta reveal">
-      <a class="btn primary" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">Get on GitHub</a>
+      <a class="btn primary" href="https://github.com/chandrasekar-r/Routivio" rel="noopener">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2C6.48 2 2 6.58 2 12.26c0 4.54 2.87 8.39 6.84 9.75.5.09.68-.22.68-.49 0-.24-.01-.87-.01-1.71-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.06 1.53 1.06.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.81 0 .27.18.59.69.49A10.03 10.03 0 0 0 22 12.26C22 6.58 17.52 2 12 2z"/></svg>
+        <span>Get on GitHub</span>
+      </a>
       <a class="btn ghost" href="#map">Explore Live Map</a>
     </div>
   </section>
