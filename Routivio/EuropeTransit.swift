@@ -3,8 +3,7 @@ import CoreLocation
 
 extension Coordinate {
     var inBerlin: Bool { (52.330...52.687).contains(latitude) && (13.080...13.780).contains(longitude) }
-    // Broad bounds include Iceland, the Azores, Canary Islands and Cyprus.
-    var inEurope: Bool { (27...82).contains(latitude) && (-32...70).contains(longitude) }
+    var validTransitPoint: Bool { CLLocationCoordinate2DIsValid(clCoordinate) && abs(latitude) <= 85 }
     var queryPoint: String { "\(latitude),\(longitude)" }
     var location: CLLocation { CLLocation(latitude:latitude, longitude:longitude) }
 }
@@ -16,8 +15,8 @@ private func product(_ mode: String) -> TransitProduct {
     case "TRAM", "LIGHT_RAIL", "FUNICULAR", "CABLE_CAR", "AERIAL_LIFT": .tram
     case "FERRY", "SHIP": .ferry
     case "SUBURBAN", "SUBURBAN_RAIL": .suburban
-    case "HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL": .express
-    case "REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "RAIL": .regional
+    case "EXPRESS", "HIGHSPEED_RAIL", "LONG_DISTANCE", "NIGHT_RAIL": .express
+    case "REGIONAL", "REGIONAL_RAIL", "REGIONAL_FAST_RAIL", "RAIL": .regional
     default: .unknown
     }
 }
@@ -242,7 +241,7 @@ extension TransitService {
     }
 
     func europeanStops(_ point: Coordinate) async throws -> [NearbyStop] {
-        guard point.inEurope else { throw ServiceError.emptyResponse }
+        guard point.validTransitPoint else { throw ServiceError.emptyResponse }
         let dx = 0.018 / cos(point.latitude * .pi / 180)
         let places: [Place] = try await motis("map/stops",[
             "min":"\(point.latitude-0.018),\(point.longitude-dx)",
@@ -281,7 +280,7 @@ extension TransitService {
     }
 
     func europeanRoutes(_ origin: Coordinate, _ destination: Coordinate) async throws -> [RouteSuggestion] {
-        guard origin.inEurope, destination.inEurope else { throw ServiceError.emptyResponse }
+        guard origin.validTransitPoint, destination.validTransitPoint else { throw ServiceError.emptyResponse }
         let plan: Plan = try await motis("plan",["fromPlace":origin.queryPoint,"toPlace":destination.queryPoint])
         return plan.itineraries.compactMap { trip in
             guard !trip.legs.contains(where: { $0.cancelled == true }) else { return nil }

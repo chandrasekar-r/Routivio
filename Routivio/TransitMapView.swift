@@ -70,6 +70,7 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         link.add(to:.main,forMode:.common)
         clock = link
         let drag = UIPanGestureRecognizer(target:self,action:#selector(touched(_:)))
+        drag.maximumNumberOfTouches = 1
         drag.delegate = self
         drag.cancelsTouchesInView = false
         map.addGestureRecognizer(drag)
@@ -143,10 +144,10 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         if focus != feed.followedVehicleID {
             focus = feed.followedVehicleID
             if let id = focus, let motor = motors[id] {
-                fittingUntil = now + (reduced ? 0 : 0.85)
+                fittingUntil = now
                 let camera = MKMapCamera(lookingAtCenter:motor.location.coordinate,fromDistance:560,
                                          pitch:map.isPitchEnabled ? 59 : 0,heading:motor.heading*180 / .pi)
-                map.setCamera(camera,animated:!reduced)
+                map.setCamera(camera,animated:false)
             }
         }
         if let id = focus, motors[id] == nil {
@@ -351,18 +352,17 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
             motor.advance(reduceVehicles ? .greatestFiniteMagnitude : time)
             moving = true
         }
+        var followAnchor: CGPoint?
         if let id = focus, let subject = motors[id], time >= fittingUntil {
             let camera = map.camera.copy() as! MKMapCamera
-            let diff = reduced && !reduceVehicles ? 0 : subject.heading - camera.heading * .pi/180
-            let delta = atan2(sin(diff),cos(diff))
-            let gain = reduced ? 1 : 1-exp(-dt*4)
+            let pose = FollowPose(position:subject.location, heading:subject.heading,
+                                  bearing:camera.heading * .pi/180, elapsed:dt,
+                                  bounds:map.bounds, reduced:reduced)
+            followAnchor = pose.anchor
             let center = MKMapPoint(camera.centerCoordinate)
-            // Keep the reduced-motion camera on the last fix even when
-            // the rider opts in to interpolation for the vehicles alone.
-            let target = reduced && !reduceVehicles ? MKMapPoint(subject.fix.clCoordinate) : subject.location
-            if abs(delta) > 0.003 || hypot(center.x-target.x,center.y-target.y) > 0.8 {
-                camera.centerCoordinate = center.towards(target,reduced ? 1 : 1-exp(-dt*10)).coordinate
-                camera.heading += delta*gain*180 / .pi
+            if pose.turn != 0 || hypot(center.x-pose.target.x,center.y-pose.target.y) > 0.1 {
+                camera.centerCoordinate = pose.target.coordinate
+                camera.heading += pose.turn*180 / .pi
                 map.setCamera(camera,animated:false)
                 moving = true
             }
@@ -373,7 +373,9 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         var occupied: [CGRect] = []
         for id in drawOrder {
             guard let motor = motors[id] else { continue }
-            let pixel = map.convert(motor.location.coordinate,toPointTo:map)
+            let pixel: CGPoint
+            if id == focus, let followAnchor { pixel = followAnchor }
+            else { pixel = map.convert(motor.location.coordinate,toPointTo:map) }
             motor.isHidden = !map.bounds.contains(pixel)
             if !motor.isHidden {
                 motor.place(pixel,camera:camera,selected:labelPriority == id)

@@ -9,7 +9,7 @@ import java.time.Instant;
 import java.util.*;
 
 final class Transit {
-    static final String UA="Routivio-Android/0.2.0 (https://github.com/chandrasekar-r/Routivio)";
+    static final String UA="Routivio-Android/0.3.0 (https://github.com/chandrasekar-r/Routivio)";
     static final String EU="https://api.transitous.org/api/v6/";
     static final String BVG="https://v6.bvg.transport.rest/";
     static final String VBB="https://v6.vbb.transport.rest/";
@@ -33,8 +33,9 @@ final class Transit {
     static int mode(String value) {
         switch(value.toUpperCase(Locale.ROOT)) {
             case "BUS": case "COACH": case "TROLLEYBUS":return 0;
-            case "TRAM": case "LIGHT_RAIL": case "FUNICULAR":return 1;
+            case "TRAM": case "LIGHT_RAIL": case "FUNICULAR": case "CABLE_CAR": case "AERIAL_LIFT":return 1;
             case "SUBWAY": case "METRO": return 2;
+            case "SUBURBAN_RAIL": case "REGIONAL_FAST_RAIL":
             case "REGIONAL": case "EXPRESS": case "SUBURBAN": case "REGIONAL_RAIL":
             case "LONG_DISTANCE": case "HIGHSPEED_RAIL": case "RAIL": case "NIGHT_RAIL":return 3;
             case "FERRY": case "SHIP":return 4;

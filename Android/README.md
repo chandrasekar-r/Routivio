@@ -24,7 +24,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ## Explore
 
 1. Allow foreground location access, or stay on the Berlin overview. Use **GPS** to return to your position.
-2. Drag to pan, pinch to zoom or twist two fingers to rotate. Tap **2D** or **3D** to switch perspective and reset north. Zoom closer if the header asks you to. Tap **Where to? → Explore cities** to try another region without a geocoder.
+2. Drag to pan, pinch to zoom or twist two fingers to rotate. Tap **2D** or **3D** to switch perspective and reset north. Zoom closer if the header asks you to. **Where to?** opens an as-you-type search dialog: bundled city matches appear immediately, then debounced Android Geocoder addresses biased to the current map view appear after a short pause. Typed queries and results are cached in memory for ten minutes per coarse map area. **Explore cities** stays available at the bottom of the dialog to browse another region without a geocoder.
 3. Tap a vehicle to follow its movement or isolate its line. In 3D, the follow camera eases into turns. Use **Lines** and **Modes** to filter the map. **Settings** includes an animation toggle and a way to clear filters.
 4. Choose **Nearby** for departures around the map center. Search for a destination to plan transit journeys from the map center. Times use the device time zone.
 
@@ -32,7 +32,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Berlin uses BVG radar with VBB as a fallback. The app fetches route geometry separately for buses and selected trips. If geometry is unavailable, vehicles move directly between fixes. Outside Berlin, the app estimates movement from Transitous timetables and available delays. Some regions have no service data.
 
-The app requests only foreground location permissions. The Android geocoder handles place and city searches. Tile requests reveal the viewed region to OpenStreetMap and OpenFreeMap, and the HTTP cache stores tiles on the device. Open-Meteo gets rounded map coordinates. Transit providers receive the area, stop, trip or route endpoints needed for a request. See the [service credits](../CREDITS.md).
+The app requests only foreground location permissions. Place search first matches the bundled city directory, then sends the typed query to the Android geocoder with the visible map bounds as a hint. The Android geocoder handles address search; missing or offline geocoder results fall back to the local city matches. Tile requests reveal the viewed region to OpenStreetMap and OpenFreeMap, and the HTTP cache stores tiles on the device. Open-Meteo gets rounded map coordinates. Transit providers receive the area, stop, trip or route endpoints needed for a request. See the [service credits](../CREDITS.md).
 
 The Android preview has no satellite view, dedicated walking or driving directions, or full trip stopover sheet. Place search depends on an Android geocoding service. Use public endpoints lightly and review their terms before distributing a fork.
 
@@ -50,4 +50,12 @@ sdk="$ANDROID_HOME/platforms/android-34/android.jar"
 javac -cp "$sdk" -d "$out" app/src/main/java/app/routivio/{Actor,Buildings,Camera3D,Geo,Transit}.java tests/{Geo,Scene}Test.java
 java -ea -cp "$out" app.routivio.GeoTest
 java -ea -cp "$out:$sdk" app.routivio.SceneTest
+```
+
+Place-search matching and its LRU/TTL cache are pure Java and need only the JDK. Run them from the Android directory:
+
+```sh
+out=$(mktemp -d)
+javac -d "$out" app/src/main/java/app/routivio/{Geo,SearchResult,SearchCache,SearchIndex}.java tests/SearchTest.java
+java -ea -cp "$out" app.routivio.SearchTest
 ```

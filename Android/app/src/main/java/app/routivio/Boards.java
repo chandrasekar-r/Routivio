@@ -12,7 +12,12 @@ final class Boards {
         final Geo place;
         final long distance;
         final boolean berlin;
+        final String mapped;
         Stop(String name,String id,Geo place,long distance,boolean berlin){
+            this(name,id,place,distance,berlin,null);
+        }
+        Stop(String name,String id,Geo place,long distance,boolean berlin,String mapped){
+            this.mapped=mapped;
             this.name=name;this.id=id;this.place=place;this.distance=distance;this.berlin=berlin;
         }
     }
@@ -24,7 +29,19 @@ final class Boards {
             this.path=new Geo.Path(points.toArray(new Geo[0]));
         }
     }
-    static List<Stop> stops(Geo center) throws Exception {
+    static List<Stop> stops(Geo center,MappedStops.Source source) throws Exception {
+        try {
+            List<Stop> scheduled=scheduledStops(center);
+            if(!scheduled.isEmpty() || center.berlin())return scheduled;
+        }catch(Exception e){
+            if(center.berlin() || Thread.currentThread().isInterrupted())throw e;
+            List<Stop> fallback=MappedStops.nearby(center,source);
+            if(fallback.isEmpty())throw e;
+            return fallback;
+        }
+        return MappedStops.nearby(center,source);
+    }
+    private static List<Stop> scheduledStops(Geo center) throws Exception {
         boolean berlin=center.berlin();
         double lat=center.lat(),lon=center.lon(),dx=.018/Math.cos(Math.toRadians(lat));
         String url=berlin?Transit.VBB+"locations/nearby?latitude="+lat+"&longitude="+lon+"&results=25&distance=2000&stops=true&poi=false&language=en":
@@ -48,6 +65,7 @@ final class Boards {
         catch(DateTimeException e){return "—";}
     }
     static List<String> departures(Stop stop) throws Exception {
+        if(stop.mapped!=null)return Collections.emptyList();
         String id=Uri.encode(stop.id);
         String url=stop.berlin?Transit.VBB+"stops/"+id+"/departures?duration=60&results=25&remarks=false&language=en":
                 Transit.EU+"stoptimes?n=25&stopId="+id;

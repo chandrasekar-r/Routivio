@@ -1,0 +1,119 @@
+German state capitals	DE-BW	Baden-Württemberg	Stuttgart	48.7785	9.18
+German state capitals	DE-BY	Bavaria	Munich	48.137	11.575
+German state capitals	DE-BE	Berlin	Berlin	52.521	13.412
+German state capitals	DE-BB	Brandenburg	Potsdam	52.399	13.058
+German state capitals	DE-HB	Bremen	Bremen	53.079	8.807
+German state capitals	DE-HH	Hamburg	Hamburg	53.551	9.994
+German state capitals	DE-HE	Hesse	Wiesbaden	50.082	8.24
+German state capitals	DE-MV	Mecklenburg-Vorpommern	Schwerin	53.629	11.414
+German state capitals	DE-NI	Lower Saxony	Hanover	52.375	9.738
+German state capitals	DE-NW	North Rhine-Westphalia	Düsseldorf	51.225	6.777
+German state capitals	DE-RP	Rhineland-Palatinate	Mainz	50	8.27
+German state capitals	DE-SL	Saarland	Saarbrücken	49.234	6.995
+German state capitals	DE-SN	Saxony	Dresden	51.05	13.74
+German state capitals	DE-ST	Saxony-Anhalt	Magdeburg	52.13	11.627
+German state capitals	DE-SH	Schleswig-Holstein	Kiel	54.323	10.134
+German state capitals	DE-TH	Thuringia	Erfurt	50.978	11.029
+Europe	AL	Albania	Tirana	41.328	19.819
+Europe	AD	Andorra	Andorra la Vella	42.506	1.523
+Europe	AM	Armenia	Yerevan	40.15538	44.507835
+Europe	AT	Austria	Vienna	48.206	16.349
+Europe	AZ	Azerbaijan	Baku	40.38	49.849
+Europe	BY	Belarus	Minsk	53.891	27.551
+Europe	BE	Belgium	Brussels	50.846	4.357
+Europe	BA	Bosnia and Herzegovina	Sarajevo	43.855	18.407
+Europe	BG	Bulgaria	Sofia	42.698	23.322
+Europe	HR	Croatia	Zagreb	45.805	15.979
+Europe	CY	Cyprus	Nicosia	35.169	33.36
+Europe	CZ	Czechia	Prague	50.084	14.427
+Europe	DK	Denmark	Copenhagen	55.673	12.565
+Europe	EE	Estonia	Tallinn	59.437	24.753
+Europe	FI	Finland	Helsinki	60.171	24.941
+Europe	FR	France	Paris	48.858	2.348
+Europe	GE	Georgia	Tbilisi	41.695	44.801
+Europe	DE	Germany	Berlin	52.521	13.412
+Europe	GR	Greece	Athens	37.975	23.735
+Europe	GG	Guernsey	St Peter Port	49.454	-2.536
+Europe	HU	Hungary	Budapest	47.498	19.055
+Europe	IS	Iceland	Reykjavík	64.144	-21.928
+Europe	IE	Ireland	Dublin	53.348	-6.259
+Europe	IT	Italy	Rome	41.901	12.501
+Europe	XK	Kosovo	Pristina	42.662	21.164
+Europe	LV	Latvia	Riga	56.947	24.12
+Europe	LI	Liechtenstein	Vaduz	47.14	9.522
+Europe	LT	Lithuania	Vilnius	54.671	25.284
+Europe	LU	Luxembourg	Luxembourg	49.6	6.134
+Europe	MT	Malta	Valletta	35.895	14.509
+Europe	MD	Moldova	Chișinău	47.024	28.832
+Europe	MC	Monaco	Monaco	43.733	7.42
+Europe	ME	Montenegro	Podgorica	42.433	19.267
+Europe	NL	Netherlands	Amsterdam	52.378	4.9
+Europe	MK	North Macedonia	Skopje	41.996	21.432
+Europe	NO	Norway	Oslo	59.911	10.75
+Europe	PL	Poland	Warsaw	52.23	21.004
+Europe	PT	Portugal	Lisbon	38.714	-9.14
+Europe	RO	Romania	Bucharest	44.436	26.102
+Europe	RU	Russia	Moscow	55.757	37.616
+Europe	SM	San Marino	San Marino	43.936	12.447
+Europe	RS	Serbia	Belgrade	44.816	20.46
+Europe	SK	Slovakia	Bratislava	48.148	17.108
+Europe	SI	Slovenia	Ljubljana	46.058	14.51
+Europe	ES	Spain	Madrid	40.417	-3.704
+Europe	SE	Sweden	Stockholm	59.33	18.059
+Europe	CH	Switzerland	Bern	46.948	7.44
+Europe	TR	Türkiye	Ankara	39.92	32.854
+Europe	UA	Ukraine	Kyiv	50.45	30.523
+Europe	GB	United Kingdom	London	51.507	-0.125
+Europe	VA	Vatican City	Vatican City	41.902	12.453
+Europe	KZ	Kazakhstan	Astana	51.13	71.43
+Other cities	-	Frankfurt	Frankfurt	50.107	8.664
+Other cities	-	Cologne	Cologne	50.942	6.958
+Other cities	-	Rostock	Rostock	54.078	12.131
+Other cities	-	Zürich	Zürich	47.378	8.54
+Other cities	-	Istanbul	Istanbul	41.022	28.974
+Asia	KH	Cambodia	Phnom Penh	11.534973	104.97525
+Asia	CN	China	Beijing	39.904	116.425
+Asia	HK	Hong Kong	Hong Kong	22.285	114.157
+Asia	IN	India	New Delhi	28.63	77.219
+Asia	ID	Indonesia	Jakarta	-6.17247	106.82749
+Asia	IL	Israel	Jerusalem	31.77841	35.20663
+Asia	JP	Japan	Tokyo	35.68	139.76
+Asia	MY	Malaysia	Kuala Lumpur	3.16861	101.69804
+Asia	OM	Oman	Muscat	23.598	58.55
+Asia	PK	Pakistan	Islamabad	33.68486	73.135345
+Asia	SG	Singapore	Singapore	1.293	103.852
+Asia	KR	South Korea	Seoul	37.565	126.978
+Asia	LK	Sri Lanka	Colombo	6.93197	79.85775
+Asia	TW	Taiwan	Taipei	25.03583	121.56833
+Asia	TH	Thailand	Bangkok	13.75194	100.5147
+Asia	AE	United Arab Emirates	Dubai	25.264	55.31
+Africa	DZ	Algeria	Algiers	36.76501	3.04861
+Africa	CM	Cameroon	Douala	4.05	9.7
+Africa	EG	Egypt	Cairo	30.05191	31.24802
+Africa	ET	Ethiopia	Addis Ababa	9.03526	38.69806
+Africa	GH	Ghana	Accra	5.55198	-0.21866
+Africa	CI	Ivory Coast	Abidjan	5.32194	-4.04199
+Africa	KE	Kenya	Nairobi	-1.2814	36.81471
+Africa	ML	Mali	Bamako	12.65196	-8.00198
+Africa	MA	Morocco	Rabat	34.02531	-6.83641
+Africa	NG	Nigeria	Lagos	6.452	3.396
+Africa	ZA	South Africa	Gqeberha	-33.96	25.61
+Africa	TN	Tunisia	Sousse	35.826	10.638
+North America	BM	Bermuda	Hamilton	32.29419	-64.78394
+North America	CA	Canada	Ottawa	45.41864	-75.70196
+North America	CR	Costa Rica	San José	9.93696	-84.086
+North America	GL	Greenland	Nuuk	64.18	-51.72
+North America	MX	Mexico	Mexico City	19.44439	-99.13293
+North America	NI	Nicaragua	Managua	12.134244	-86.19324
+North America	PR	Puerto Rico	San Juan	18.466	-66.115
+North America	US	United States	Washington, DC	38.896	-77.033
+South America	AR	Argentina	Buenos Aires	-34.60056	-58.39948
+South America	BO	Bolivia	La Paz	-16.49603	-68.15193
+South America	BR	Brazil	São Paulo	-23.55	-46.633
+South America	CL	Chile	Santiago	-33.44807	-70.66899
+South America	CO	Colombia	Bogota	4.59837	-74.08529
+South America	PE	Peru	Arequipa	-16.398	-71.537
+South America	UY	Uruguay	Montevideo	-34.8561	-56.173
+South America	VE	Venezuela	Caracas	10.476213	-66.89904
+Oceania	AU	Australia	Canberra	-35.28303	149.12903
+Oceania	NZ	New Zealand	Wellington	-41.29999	174.78327

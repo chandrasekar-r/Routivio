@@ -28,6 +28,7 @@ final class AppViewModel: ObservableObject {
     @Published var enabledProducts: Set<TransitProduct> = TransitProduct.berlinLocal
     @Published var selectedLineID: String?
     @Published private(set) var routeLineIDs: Set<String>?
+    private var routeLineKeys: Set<String>?
     @Published var selectedVehicleID: String? {
         didSet {
             if selectedVehicleID != followedVehicleID { followedVehicleID = nil }
@@ -51,6 +52,7 @@ final class AppViewModel: ObservableObject {
     private let weatherService: WeatherService
     private weak var locationManager: LocationManager?
     private var viewport: RadarViewport?
+    private var routeArea: RadarViewport?
     private var requestID = UUID()
     private var radarTask: Task<Void, Never>?
     private var weatherArea: Coordinate?
@@ -70,10 +72,18 @@ final class AppViewModel: ObservableObject {
 
     var displayedVehicles: [Vehicle] {
         vehicles.filter { vehicle in
-            enabledProducts.contains(vehicle.line.product) &&
-            (routeLineIDs?.contains(vehicle.line.id) ?? true) &&
-            (selectedLineID == nil || selectedLineID == vehicle.line.id)
+            guard selectedLineID == nil || selectedLineID == vehicle.line.id else { return false }
+            // A chosen route is an explicit lens: show the lines it uses even
+            // when that mode is toggled off, since a route may mix modes.
+            if routeLineIDs != nil { return isOnActiveRoute(vehicle.line) }
+            return enabledProducts.contains(vehicle.line.product)
         }
+    }
+
+    /// VBB radar and Transitous describe the same line with different IDs
+    /// (`de-vbb-…` vs `eu:SUBWAY:U2`), so a route also matches by name + mode.
+    private func isOnActiveRoute(_ line: TransitLine) -> Bool {
+        RouteLineMatcher.matches(line: line, ids: routeLineIDs ?? [], keys: routeLineKeys ?? [])
     }
 
     var mapVehicles: [Vehicle] { displayedVehicles }
@@ -201,19 +211,34 @@ final class AppViewModel: ObservableObject {
     private var customizedModes = false
 
     var radarLabel: String {
-        if let area = viewport, !area.intersectsServiceArea {
-            return area.tooWide ? "Zoom in for transit" : "Outside Europe"
+        if let area = radarViewport, !area.intersectsServiceArea {
+            return area.tooWide ? "Zoom in for transit" : "Move the map to a valid area"
         }
         if feedState != .live { return feedState.title }
         if radarSource == .europe { return vehicles.isEmpty ? "No trips here" : "Estimated" }
         return "Live " + radarSource.rawValue
     }
 
-    var europeanMap: Bool { viewport.map { $0.intersectsServiceArea && !$0.center.inBerlin } ?? false }
+    /// While a route is chosen, radar polls the route's own footprint so its
+    /// live vehicles stay visible even when the fitted 3D map is too wide.
+    private var radarViewport: RadarViewport? { routeArea ?? viewport }
+
+    var europeanMap: Bool { radarViewport.map { $0.intersectsServiceArea && !$0.center.inBerlin } ?? false }
 
     func updateViewport(_ area: RadarViewport) {
         guard viewport != area else { return }
         let initial = viewport == nil
+        if routeArea != nil {
+            // A chosen route owns the radar footprint (see filterToRoute).
+            // Keep recording the screen viewport for when the route clears.
+            viewport = area
+            if !customizedModes {
+                let modes = area.center.inBerlin ? TransitProduct.berlinLocal : Set(TransitProduct.allCases).subtracting([.unknown])
+                if enabledProducts != modes { enabledProducts = modes }
+            }
+            if locationManager != nil { scheduleWeather() }
+            return
+        }
         if viewport?.center.inBerlin != area.center.inBerlin || !area.intersectsServiceArea {
             vehicles = []
             selectedLineID = nil
@@ -246,7 +271,7 @@ final class AppViewModel: ObservableObject {
         radarTask?.cancel()
         radarTask = nil
         requestID = UUID()
-        guard locationManager != nil, viewport?.intersectsServiceArea == true else { return }
+        guard locationManager != nil, radarViewport?.intersectsServiceArea == true else { return }
         radarTask = Task { [weak self] in
             do {
                 if !immediate { try await Task.sleep(for:.milliseconds(self?.europeanMap == true ? 650 : 240)) }
@@ -301,7 +326,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func refreshRadar(forcePaths: Bool = false) async {
-        guard let viewport, viewport.intersectsServiceArea else { return }
+        guard let viewport = radarViewport, viewport.intersectsServiceArea else { return }
         let token = UUID()
         requestID = token
         if vehicles.isEmpty && errorMessage == nil { feedState = .loading }
@@ -316,7 +341,7 @@ final class AppViewModel: ObservableObject {
                 if followedVehicleID != nil { followedVehicleID = nil }
             }
             let previousPaths = Dictionary(vehicles.map { ($0.id, $0.movementPath) }, uniquingKeysWith: { first, _ in first })
-            let currentArea = self.viewport ?? viewport
+            let currentArea = self.radarViewport ?? viewport
             let updatedVehicles = result.vehicles.filter { currentArea.contains($0.coordinate) }.map { vehicle -> Vehicle in
                 var vehicle = vehicle
                 if vehicle.movementPath.count >= 2 { return vehicle }
@@ -364,11 +389,13 @@ final class AppViewModel: ObservableObject {
         let selectedVehicleID = self.selectedVehicleID
         let selectedLineID = self.selectedLineID
         let routeLineIDs = self.routeLineIDs
+        let routeLineKeys = self.routeLineKeys
         let batch = candidates.sorted { lhs, rhs in
             func priority(_ vehicle: Vehicle) -> Int {
                 if vehicle.id == selectedVehicleID { return 0 }
                 if vehicle.line.id == selectedLineID { return 1 }
-                if routeLineIDs?.contains(vehicle.line.id) == true { return 2 }
+                if RouteLineMatcher.matches(line: vehicle.line,
+                                             ids: routeLineIDs ?? [], keys: routeLineKeys ?? []) { return 2 }
                 return 3
             }
             return priority(lhs) < priority(rhs)
@@ -442,17 +469,29 @@ final class AppViewModel: ObservableObject {
     func filterToRoute(_ route: RouteSuggestion?) {
         guard let route else {
             routeLineIDs = nil
+            routeLineKeys = nil
+            routeArea = nil
+            if viewport?.intersectsServiceArea != true {
+                vehicles = []
+                feedState = .idle
+                lastUpdated = nil
+            }
+            restartRadar()
             return
         }
-        routeLineIDs = Set(route.legs.compactMap { leg in
-            leg.kind == .transit ? leg.line?.id : nil
-        })
+        let lines = route.legs.compactMap { leg in
+            leg.kind == .transit ? leg.line : nil
+        }
+        routeLineIDs = Set(lines.map(\.id))
+        routeLineKeys = RouteLineMatcher.keys(for: lines)
+        routeArea = RadarViewport.aroundRoute(route)
         selectedLineID = nil
         selectedVehicleID = nil
         selectedTrip = nil
         tripTask?.cancel()
         isLoadingTrip = false
         errorMessage = nil
+        restartRadar(immediate: true)
     }
 
     func selectLine(_ line: TransitLine?) {

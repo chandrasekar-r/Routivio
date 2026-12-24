@@ -16,7 +16,7 @@ final class Geo {
     double lon() { return x*360-180; }
     String pair() { return lat()+","+lon(); }
     boolean berlin() { return lat()>=52.33 && lat()<=52.687 && lon()>=13.08 && lon()<=13.78; }
-    boolean europe() { return lat()>=27 && lat()<=82 && lon()>=-32 && lon()<=70; }
+    boolean validTransitPoint() { return Math.abs(lat())<=85 && x>=0 && x<=1; }
     double distance(Geo q) { return Math.hypot(q.x-x,q.y-y); }
     double meters(Geo q) { return distance(q)*40075017*Math.cos(Math.toRadians(lat())); }
     Geo toward(Geo q, double t) { return new Geo(x+(q.x-x)*t,y+(q.y-y)*t); }

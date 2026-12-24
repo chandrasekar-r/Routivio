@@ -2,7 +2,7 @@ import CoreLocation
 import Foundation
 import MapKit
 
-struct PlaceResult: Identifiable, Hashable {
+struct PlaceResult: Identifiable, Hashable, Codable {
     let id: String
     let name: String
     let subtitle: String
@@ -211,27 +211,46 @@ enum RouteGeometry {
     }
 }
 
-// MARK: - Apple place search and directions
+// MARK: - Route line matching
 
-struct PlaceSearchService {
-    func search(query: String, region: MKCoordinateRegion) async throws -> [PlaceResult] {
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = query
-        request.region = region
-        request.resultTypes = [.address, .pointOfInterest]
-        let response = try await MKLocalSearch(request: request).start()
-        return response.mapItems.compactMap { item in
-            let coordinate = item.placemark.coordinate
-            guard let name = item.name, !name.isEmpty else { return nil }
-            return PlaceResult(
-                id: UUID().uuidString,
-                name: name,
-                subtitle: item.placemark.title ?? "",
-                coordinate: Coordinate(coordinate)
-            )
-        }
+/// Route legs and live vehicles can come from different providers: Transitous
+/// names the same line `eu:SUBURBAN:S3` while VBB radar reports
+/// `de-vbb-…-s3`. Match on the provider ID first, then on the line's public
+/// name and mode.
+enum RouteLineMatcher {
+    static func key(for line: TransitLine) -> String {
+        "\(line.product.rawValue)|\(PlaceSearchText.normalized(line.name))"
+    }
+
+    static func keys(for lines: [TransitLine]) -> Set<String> {
+        Set(lines.map { key(for: $0) })
+    }
+
+    static func matches(line: TransitLine, ids: Set<String>, keys: Set<String>) -> Bool {
+        ids.contains(line.id) || keys.contains(key(for: line))
     }
 }
+
+/// A radar footprint around the chosen route itself: the fitted 3D map's
+/// corner footprint can exceed the viewport cutoff even for a modest route.
+extension RadarViewport {
+    static func aroundRoute(_ route: RouteSuggestion, padding: Double = 0.005) -> RadarViewport? {
+        let points = route.coordinates + [route.origin, route.destination]
+        guard let north = points.map(\.latitude).max(),
+              let south = points.map(\.latitude).min(),
+              let east = points.map(\.longitude).max(),
+              let west = points.map(\.longitude).min() else { return nil }
+        let area = RadarViewport(corners: [
+            Coordinate(latitude: min(85, north + padding), longitude: max(-180, west - padding)),
+            Coordinate(latitude: min(85, north + padding), longitude: min(180, east + padding)),
+            Coordinate(latitude: max(-85, south - padding), longitude: min(180, east + padding)),
+            Coordinate(latitude: max(-85, south - padding), longitude: max(-180, west - padding))
+        ])
+        return area.intersectsServiceArea ? area : nil
+    }
+}
+
+// MARK: - Apple place search and directions
 
 struct AppleDirectionsService {
     func routes(from origin: CLLocationCoordinate2D, to destination: PlaceResult, mode: TravelMode) async throws -> [RouteSuggestion] {

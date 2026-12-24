@@ -123,6 +123,9 @@ struct VehiclePath: Identifiable, Hashable, Sendable {
 
 struct NearbyStop: Identifiable, Hashable, Sendable {
     let id: String
+    var mappedLines: String? = nil
+    var frequencyBoard: Bool { id.hasPrefix("local:freq") }
+    var isAirport: Bool { id.hasPrefix("local:air") }
     let name: String
     let coordinate: Coordinate
     let distance: Int?
@@ -294,7 +297,7 @@ struct RadarViewport: Equatable, Sendable {
     var center: Coordinate { Coordinate(latitude:(north+south)/2, longitude:(east+west)/2) }
     var tooWide: Bool { north-south > 0.12 || east-west > 0.20 }
     var intersectsServiceArea: Bool {
-        north > south && east > west && !tooWide && center.inEurope
+        north > south && east > west && !tooWide && center.validTransitPoint && west >= -180 && east <= 180
     }
 
     func contains(_ point: Coordinate) -> Bool {
@@ -310,5 +313,54 @@ struct RadarViewport: Equatable, Sendable {
             if positive && negative { return false }
         }
         return true
+    }
+}
+
+// Local OSM extracts are a stop directory, never a source of departure times.
+enum MappedStops {
+    static func nearby(_ point: Coordinate, directory: URL, now: Date = Date()) throws -> [NearbyStop] {
+        let index = try String(contentsOf: directory.appendingPathComponent("index.tsv"), encoding:.utf8)
+        var stops: [String:NearbyStop] = [:]
+        var scheduled: [NearbyStop] = []
+        for row in index.split(whereSeparator: \.isNewline) {
+            let item = row.split(separator:"\t")
+            guard item.count == 4, let y = Double(item[1]), let x = Double(item[2]),
+                  let radius = Double(item[3]),
+                  point.location.distance(from:Coordinate(latitude:y,longitude:x).location) <= radius+2100 else { continue }
+            let file = directory.appendingPathComponent(String(item[0]) + ".tsv")
+            let text = try String(contentsOf:file,encoding:.utf8)
+            let records = text.split(whereSeparator: \.isNewline)
+            let frequency = item[0].hasPrefix("freq")
+            var column = 5
+            if frequency {
+                guard let header = records.first else { continue }
+                let dates = header.split(separator:"\t")
+                guard let zone = dates.first.flatMap({TimeZone(identifier:String($0))}) else { continue }
+                let format = DateFormatter()
+                format.locale = Locale(identifier:"en_US_POSIX")
+                format.timeZone = zone
+                format.dateFormat = "yyyyMMdd"
+                let prefix = format.string(from:now)+"="
+                guard let entry = dates.first(where: { $0.hasPrefix(prefix) }),
+                      let offset = Int(entry.dropFirst(prefix.count)),offset >= 0 else { continue }
+                column += offset
+            }
+            for record in records.dropFirst(frequency ? 1 : 0) {
+                let v = record.split(separator:"\t",omittingEmptySubsequences:false)
+                guard v.count > column, let lat = Double(v[1]), let lon = Double(v[2]) else { continue }
+                let location = Coordinate(latitude:lat,longitude:lon)
+                let distance = point.location.distance(from:location.location)
+                guard distance <= 2000 else { continue }
+                let id = frequency || item[0].hasPrefix("air") ? "local:\(item[0]):\(v[0])" : "osm:\(item[0]):\(v[0])"
+                var stop = NearbyStop(id:id,name:String(v[4]),coordinate:location,distance:Int(distance),
+                                      products:[TransitProduct(apiValue:String(v[3]))])
+                stop.mappedLines = String(v[column]).replacingOccurrences(of:" | ",with:"\n")
+                if frequency {
+                    if !v[column].isEmpty { scheduled.append(stop) }
+                } else { stops[id] = stop }
+            }
+        }
+        let candidates = scheduled.isEmpty ? Array(stops.values) : scheduled
+        return Array(candidates.sorted { ($0.distance ?? 0,$0.id) < ($1.distance ?? 0,$1.id) }.prefix(40))
     }
 }

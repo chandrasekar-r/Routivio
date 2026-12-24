@@ -37,11 +37,17 @@ Select the **Routivio** scheme and an iPhone simulator, then press **⌘R**. To 
 
 ## Explore the iOS map
 
-- **Find a city.** Search for a place, then tap the map icon beside the result. The header follows the visible map center. Zoom in to start loading vehicles.
+- **Find a city.** Type in **Where to?** to see live suggestions as you type, plus recent destinations and bundled city matches. Tap a suggestion or a place (or the map icon beside a result) to pick a destination. The header follows the visible map center. Zoom in to start loading vehicles.
 - **Follow a trip.** Tap a vehicle to see the next stop, available delays and platforms. Choose **Follow vehicle** to move the camera with it, or **Show trip on map** to inspect the route.
 - **Narrow the view.** Use **Lines** for a particular service or **Modes** to filter buses, trams, rail and ferries. The layers menu controls road paths, nearby stops and the map style.
-- **Plan a journey.** Tap a destination name to compare transit, walking and driving options. The origin switches to the map center when you browse away from your location.
+- **Plan a journey.** Tap a destination name to compare transit, walking and driving options. The origin switches to the map center when you browse away from your location. Choosing a route draws it on the map, narrows the live vehicles to its lines and lists them under **Active on this route** in the route details.
 - **Control motion.** With iOS Reduce Motion enabled, turn on **Animate vehicles** in the layers menu to animate vehicles independently of camera motion.
+
+## Coverage
+
+Both apps share a destination list for Germany’s 16 state capitals and selected cities on six continents. Follow keeps the vehicle centered while the map moves underneath. Open the [coverage report](Docs/Coverage/README.md) for German timetable checks, regional stop samples, gaps and candidate feeds.
+
+Open **Nearby** at a destination to see available stops. When the main provider has no results, a [supplementary directory](Docs/Coverage/Supplements.md) can provide mapped stops, airport locations or local bus intervals. Guatemala City and Cuenca use estimates from frequency timetables. See [data terms](CREDITS.md) before redistributing.
 
 ## Reading the feed
 
@@ -62,11 +68,12 @@ The app requests a bounding box around the visible area and clips vehicles to th
 | [Drive](Routivio/Drive.swift) and [Components](Routivio/Components.swift) | Match positions to route geometry, turn the vehicle models and ease toward the last confirmed position when updates arrive late. |
 | [TransitService](Routivio/TransitService.swift) | Handles Berlin radar failover, stops, trips, departures, journeys and weather. |
 | [EuropeTransit](Routivio/EuropeTransit.swift) | Decodes MOTIS shapes and caches a short timetable window so positions can update locally. |
-| [AppViewModel](Routivio/AppViewModel.swift) | Coordinates viewport changes, request cancellation, map filters and feed status. |
+| [PlaceSearch](Routivio/PlaceSearch.swift) | Streams MapKit autocomplete suggestions, matches bundled city destinations, caches searches and cancels superseded requests. |
+| [AppViewModel](Routivio/AppViewModel.swift) | Coordinates viewport changes, request cancellation, route vehicle filters, map filters and feed status. |
 
 ## Location and data services
 
-Location access is optional and foreground-only. Routivio does not maintain a location history. Browsing can send map bounds, stop or trip identifiers, approximate weather coordinates and journey endpoints to the relevant providers. On iOS, Apple handles maps, city lookups, place search, walking and driving directions. Android uses its system geocoder and caches OpenStreetMap and OpenFreeMap tiles locally.
+Location access is optional and foreground-only. Routivio does not maintain a location history. Browsing can send map bounds, stop or trip identifiers, approximate weather coordinates and journey endpoints to the relevant providers. On iOS, Apple handles maps, city lookups, place search, walking and driving directions. Berlin journey planning asks Transitous and VBB in parallel and keeps the first non-empty answer; outside Berlin, Transitous alone is used. Android uses its system geocoder (biased to the visible map) plus the bundled city list and caches OpenStreetMap and OpenFreeMap tiles locally.
 
 The public [Transitous API](https://transitous.org/api/) is for light, noncommercial, open-source use. Before distributing a fork, give it its own contact URL in the User-Agent and review provider terms. See [Transitous sources](https://transitous.org/sources/), [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and [all service credits](CREDITS.md).
 

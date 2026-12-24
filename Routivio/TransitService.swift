@@ -107,7 +107,24 @@ actor TransitService {
     }
 
     func nearbyStops(at coordinate: CLLocationCoordinate2D) async throws -> [NearbyStop] {
-        if !Coordinate(coordinate).inBerlin { return try await europeanStops(Coordinate(coordinate)) }
+        let point = Coordinate(coordinate)
+        if !point.inBerlin {
+            func mapped() -> [NearbyStop] {
+                guard let folder = Bundle.main.resourceURL?.appendingPathComponent("Stops") else { return [] }
+                return (try? MappedStops.nearby(point,directory:folder)) ?? []
+            }
+            do {
+                let scheduled = try await europeanStops(point)
+                try Task.checkCancellation()
+                return scheduled.isEmpty ? mapped() : scheduled
+            } catch {
+                try Task.checkCancellation()
+                if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
+                let fallback = mapped()
+                guard !fallback.isEmpty else { throw error }
+                return fallback
+            }
+        }
         var components = URLComponents(url: baseURL.appendingPathComponent("locations/nearby"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "latitude", value: String(format: "%.6f", coordinate.latitude)),
@@ -124,6 +141,7 @@ actor TransitService {
     }
 
     func departures(stopID: String) async throws -> [Departure] {
+        if stopID.hasPrefix("osm:") || stopID.hasPrefix("local:") { return [] }
         if stopID.hasPrefix("eu:") { return try await europeanDepartures(String(stopID.dropFirst(3))) }
         var components = URLComponents(
             url: baseURL.appendingPathComponent("stops/\(stopID)/departures"),
@@ -161,9 +179,44 @@ actor TransitService {
     }
 
     func journeys(from origin: CLLocationCoordinate2D, to destination: PlaceResult) async throws -> [RouteSuggestion] {
-        if !Coordinate(origin).inBerlin || !destination.coordinate.inBerlin {
-            return try await europeanRoutes(Coordinate(origin), destination.coordinate)
+        let start = Coordinate(origin)
+        if !start.inBerlin || !destination.coordinate.inBerlin {
+            return try await europeanRoutes(start, destination.coordinate)
         }
+        // VBB journey planning can take tens of seconds at peak times, while
+        // Transitous usually answers in well under a second. Race both and keep
+        // the first non-empty answer; the other provider stays as a fallback.
+        let raced: Result<[RouteSuggestion], Error> = await withTaskGroup(of: Result<[RouteSuggestion], Error>.self) { group in
+            group.addTask {
+                do { return .success(try await self.europeanRoutes(start, destination.coordinate)) }
+                catch { return .failure(error) }
+            }
+            group.addTask {
+                do { return .success(try await self.vbbRoutes(from: origin, to: destination)) }
+                catch { return .failure(error) }
+            }
+            var lastError: Error?
+            var sawEmpty = false
+            while let outcome = await group.next() {
+                switch outcome {
+                case .success(let routes):
+                    if !routes.isEmpty {
+                        group.cancelAll()
+                        return .success(routes)
+                    }
+                    sawEmpty = true
+                case .failure(let error):
+                    lastError = error
+                }
+            }
+            if Task.isCancelled { return .failure(CancellationError()) }
+            if sawEmpty { return .success([]) }
+            return .failure(lastError ?? ServiceError.emptyResponse)
+        }
+        return try raced.get()
+    }
+
+    private func vbbRoutes(from origin: CLLocationCoordinate2D, to destination: PlaceResult) async throws -> [RouteSuggestion] {
         var components = URLComponents(url: baseURL.appendingPathComponent("journeys"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "from.latitude", value: String(format: "%.6f", origin.latitude)),

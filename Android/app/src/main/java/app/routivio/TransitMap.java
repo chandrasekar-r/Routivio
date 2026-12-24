@@ -15,7 +15,7 @@ final class TransitMap extends View {
     final LruCache<String,Geo.Path> shapes=new LruCache<>(64);
     final MainActivity host;
     final float density;
-    Geo center=Geo.at(52.521,13.412), gps;
+    Geo center=Geo.at(52.521,13.412), gps, selectedStop;
     double zoom=16.25,bearing;
     boolean tilted=true;
     private double twist;
@@ -99,7 +99,8 @@ final class TransitMap extends View {
                 float x=d.getFocusX(),y=d.getFocusY();
                 Geo before=view().unproject(x,y);
                 zoom=Math.max(5,Math.min(19,zoom+Math.log(d.getScaleFactor())/Math.log(2)));
-                anchor(before,x,y);
+                if(followId==null)anchor(before,x,y);
+                else {invalidate();host.viewport();}
                 return true;
             }
         });
@@ -108,7 +109,7 @@ final class TransitMap extends View {
     // onSingleTapConfirmed calls performClick after ruling out a double tap.
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent e) {
-        if(e.getPointerCount()==2){
+        if(e.getPointerCount()==2 && followId==null){
             double angle=Math.atan2(e.getY(1)-e.getY(),e.getX(1)-e.getX());
             if(e.getActionMasked()==MotionEvent.ACTION_MOVE){
                 float x=(e.getX()+e.getX(1))/2,y=(e.getY()+e.getY(1))/2;
@@ -123,8 +124,13 @@ final class TransitMap extends View {
     @Override protected void onSizeChanged(int w,int h,int oldW,int oldH) {
         if(w>0 && h>0) post(host::viewport);
     }
-    void zoomBy(double amount){zoom=Math.max(5,Math.min(19,zoom+amount));changed();}
-    void go(Geo point) { center=point;zoom=16.25;bearing=0;lineFilter=null;route=null;changed(); }
+    void zoomBy(double amount){
+        zoom=Math.max(5,Math.min(19,zoom+amount));
+        if(followId==null)changed();
+        else {invalidate();host.viewport();}
+    }
+    void showStop(Geo point){go(point);selectedStop=point;}
+    void go(Geo point) { selectedStop=null;center=point;zoom=16.25;bearing=0;lineFilter=null;route=null;changed(); }
     void changed() {
         followId=null;
         host.followGPS=false;
@@ -196,11 +202,13 @@ final class TransitMap extends View {
             tracking.sample(now,wall,animate);
             double diff=tracking.heading-bearing;
             double turn=tilted && tracking.oriented?Math.atan2(Math.sin(diff),Math.cos(diff)):0;
-            if(animate && (Math.abs(turn)>.003 || center.distance(tracking.position)*scale()>.1)){
-                center=center.toward(tracking.position,-Math.expm1(-10*dt));
+            // Put the camera on the interpolated ground contact point.
+            // Only bearing needs additional damping.
+            center=tracking.position;
+            if(animate && Math.abs(turn)>.003){
                 bearing+=turn*-Math.expm1(-4*dt);
                 moving=true;
-            }else center=tracking.position;
+            }
             if(now-lastFollow>5000){lastFollow=now;post(host::followViewport);}
         }
         view();
@@ -216,12 +224,19 @@ final class TransitMap extends View {
         if(!scene.cached(camera)){scene.clear();if(tilted && zoom>=15.75)loadCity();}
         scene.city(c,camera,tracking!=null);
         if(route!=null) line(c,route,0xffc2fa32);
+        if(selectedStop!=null){
+            float sx=x(selectedStop),sy=y(selectedStop);
+            p.setColor(0xff08152b);c.drawCircle(sx,sy,11*density,p);
+            p.setColor(0xffc2fa32);c.drawCircle(sx,sy,8*density,p);
+            p.setColor(0xff08152b);c.drawCircle(sx,sy,4*density,p);
+        }
         if(gps!=null){
             p.setColor(Color.WHITE);c.drawCircle(x(gps),y(gps),9*density,p);
             p.setColor(0xff3495ff);c.drawCircle(x(gps),y(gps),6*density,p);
         }
         if(shown!=visible.size()){shown=visible.size();post(()->host.count(shown));}
         visible.sort(depthOrder);
+        if(tracking!=null && visible.remove(tracking))visible.add(tracking);
         for(Actor v:visible)scene.vehicle(c,v.position,v.heading,v.ride.mode,COLORS[v.ride.mode],density,v==tracking);
         int labelCount=0;
         for(Actor v:visible) {

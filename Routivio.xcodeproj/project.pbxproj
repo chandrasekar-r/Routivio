@@ -24,8 +24,11 @@
 		B200000000000000000000EE /* EuropeTransit.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000EE /* EuropeTransit.swift */; };
 		B2000000000000000000000E /* RoutingViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000E /* RoutingViewModel.swift */; };
 		B2000000000000000000000F /* RoutingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000F /* RoutingViews.swift */; };
+		B200000000000000000000F1 /* PlaceSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000F1 /* PlaceSearch.swift */; };
 		B40000000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000001 /* Assets.xcassets */; };
 		B40000000000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000002 /* PrivacyInfo.xcprivacy */; };
+		B40000000000000000000003 /* places.tsv in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000003 /* places.tsv */; };
+		B40000000000000000000004 /* Stops in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000004 /* Stops */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -48,8 +51,11 @@
 		B100000000000000000000EE /* EuropeTransit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EuropeTransit.swift; sourceTree = "<group>"; };
 		B1000000000000000000000E /* RoutingViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutingViewModel.swift; sourceTree = "<group>"; };
 		B1000000000000000000000F /* RoutingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutingViews.swift; sourceTree = "<group>"; };
+		B100000000000000000000F1 /* PlaceSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceSearch.swift; sourceTree = "<group>"; };
 		B30000000000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B30000000000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B30000000000000000000003 /* places.tsv */ = {isa = PBXFileReference; lastKnownFileType = text; path = Directory/places.tsv; sourceTree = "<group>"; };
+		B30000000000000000000004 /* Stops */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Directory/Stops; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,8 +106,11 @@
 				B100000000000000000000EE /* EuropeTransit.swift */,
 				B1000000000000000000000E /* RoutingViewModel.swift */,
 				B1000000000000000000000F /* RoutingViews.swift */,
+				B100000000000000000000F1 /* PlaceSearch.swift */,
 				B30000000000000000000001 /* Assets.xcassets */,
 				B30000000000000000000002 /* PrivacyInfo.xcprivacy */,
+				B30000000000000000000003 /* places.tsv */,
+				B30000000000000000000004 /* Stops */,
 			);
 			path = Routivio;
 			sourceTree = "<group>";
@@ -166,6 +175,8 @@
 			files = (
 				B40000000000000000000001 /* Assets.xcassets in Resources */,
 				B40000000000000000000002 /* PrivacyInfo.xcprivacy in Resources */,
+				B40000000000000000000003 /* places.tsv in Resources */,
+				B40000000000000000000004 /* Stops in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -193,6 +204,7 @@
 				B200000000000000000000EE /* EuropeTransit.swift in Sources */,
 				B2000000000000000000000E /* RoutingViewModel.swift in Sources */,
 				B2000000000000000000000F /* RoutingViews.swift in Sources */,
+				B200000000000000000000F1 /* PlaceSearch.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

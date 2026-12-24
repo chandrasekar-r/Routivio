@@ -4,7 +4,7 @@ package app.routivio;
 public class GeoTest {
     public static void main(String[] args) {
         Geo berlin=Geo.at(52.521,13.412);
-        assert berlin.berlin() && berlin.europe();
+        assert berlin.berlin() && berlin.validTransitPoint();
         assert !Geo.at(48.206,16.349).berlin();
         assert Math.abs(berlin.lat()-52.521)<1e-8;
         assert Math.abs(berlin.lon()-13.412)<1e-8;

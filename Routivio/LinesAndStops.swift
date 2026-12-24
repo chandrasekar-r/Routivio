@@ -118,13 +118,17 @@ struct Station: View {
         caption(useMapCenter ? "Within 2 km of map center" : "Within 2 km of you")
         if feed.isLoadingNearby { ProgressView() }
         else if feed.nearbyStops.isEmpty { Text("No stops nearby. Move the map and try again.") }
+        if let stop = feed.nearbyStops.first, stop.mappedLines != nil {
+            caption(stop.frequencyBoard ? "Estimated service intervals · local time" : "Mapped locations · departure times unavailable")
+            sourceLink(stop)
+        }
         ForEach(feed.nearbyStops) { stop in
             Button { feed.openStop(stop) } label: {
                 HStack {
                     Image(systemName:"mappin.circle.fill").foregroundStyle(Color.lime).font(.title2)
                     VStack(alignment:.leading,spacing:5) {
                         Text(stop.name).bold()
-                        caption(stop.products.map(\.title).sorted().joined(separator:" · "))
+                        caption(stop.isAirport ? "Airport" : stop.products.map(\.title).sorted().joined(separator:" · "))
                     }
                     Spacer()
                     if let distance = stop.distance { caption("\(distance) m") }
@@ -134,11 +138,42 @@ struct Station: View {
         }
     }
 
+    @ViewBuilder private func sourceLink(_ stop: NearbyStop) -> some View {
+        if stop.id.hasPrefix("local:freqGT") {
+            Link("AhíViene · Municipalidad de Guatemala (DMU / DIGM)",destination:URL(string:"https://ahiviene.vercel.app/datos")!)
+        } else if stop.id.hasPrefix("local:freqEC") {
+            Link("Morlaco · Cuenca en Datos · noncommercial",destination:URL(string:"https://github.com/NezuSas/morlaco#licencia-de-los-datos")!)
+        } else if stop.isAirport {
+            Link("OurAirports",destination:URL(string:"https://ourairports.com/data/")!)
+        } else {
+            Link("© OpenStreetMap contributors",destination:URL(string:"https://www.openstreetmap.org/copyright")!)
+            HStack {
+                Link("OpenFreeMap",destination:URL(string:"https://openfreemap.org/")!)
+                Link("© OpenMapTiles",destination:URL(string:"https://openmaptiles.org/")!)
+            }
+        }
+    }
+
     @ViewBuilder var departures: some View {
         Button { feed.activeSheet = .nearby } label: { Label("Nearby stops", systemImage:"chevron.left").foregroundStyle(Color.lime).frame(minHeight:40) }
-        if feed.isLoadingDepartures { ProgressView() }
+        if let stop = feed.selectedStop, let lines = stop.mappedLines {
+            if !lines.isEmpty {
+                Text(stop.frequencyBoard ? "Today's service · local time" : (stop.isAirport ? "Airport code" : "Mapped lines")).bold()
+                Text(lines)
+            }
+            caption(stop.frequencyBoard ? "Service windows and intervals are estimates. Exact departures and live positions are unavailable." : "Mapped location only. Departure times and live positions are unavailable.")
+            Button { showArea(stop.coordinate) } label: { Label("Show on map",systemImage:"map").row() }
+            if stop.id.hasPrefix("osm:MT:") {
+                Link("Malta Public Transport timetables",destination:URL(string:"https://www.publictransport.com.mt/routes-timetables-view-all-routes/")!)
+            } else if stop.id.hasPrefix("osm:SM:") {
+                Link("AASS bus timetables",destination:URL(string:"https://www.aass.sm/site/home/trasporti/servizio-autobus/servizio-autobus-di-linea-e-scolastico/orari.html")!)
+            } else if stop.id.hasPrefix("osm:KZ:") {
+                Link("Astana CTS route information",destination:URL(string:"https://cts.gov.kz/ru/")!)
+            }
+            sourceLink(stop)
+        } else if feed.isLoadingDepartures { ProgressView() }
         else if feed.departures.isEmpty { Text("No departures in the next hour.") }
-        ForEach(feed.departures) { d in
+        ForEach(feed.selectedStop?.mappedLines == nil ? feed.departures : []) { d in
             Button { feed.openVehicle(id:d.tripID) } label: {
                 HStack {
                     Ticket(line:d.line)

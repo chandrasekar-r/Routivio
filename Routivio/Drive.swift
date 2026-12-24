@@ -104,3 +104,20 @@ struct Drive {
         return (position,initialAngle + turn*u*u*(3-2*u),speed)
     }
 }
+
+// The motor has already interpolated the position. Filter only the camera's
+// yaw, taking the short arc across north, and pin the motor's ground anchor.
+struct FollowPose {
+    let target: MKMapPoint
+    let anchor: CGPoint
+    let turn: Double
+
+    init(position: MKMapPoint, heading: Double, bearing: Double, elapsed: Double,
+         bounds: CGRect, reduced: Bool) {
+        target = position
+        anchor = CGPoint(x:bounds.midX,y:bounds.midY)
+        let difference = heading - bearing
+        let delta = atan2(sin(difference),cos(difference))
+        turn = reduced || abs(delta) <= 0.003 ? 0 : delta * (1-exp(-4*min(0.05,max(0,elapsed))))
+    }
+}

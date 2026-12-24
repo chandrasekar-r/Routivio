@@ -5,13 +5,20 @@ import android.Manifest;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.*;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.location.*;
 import android.net.Uri;
 import android.net.http.HttpResponseCache;
 import android.os.*;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
 import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import java.io.File;
 import java.util.*;
@@ -56,6 +63,12 @@ public final class MainActivity extends Activity implements LocationListener {
     private long lastEuropeanLoad;
     private Geo lastEuropeanCenter;
     private double lastEuropeanZoom;
+
+    private static final int SEARCH_LOCAL_LIMIT=4, SEARCH_GEOCODER_LIMIT=8;
+    private static final long SEARCH_DEBOUNCE_MS=250, SEARCH_CACHE_TTL_MS=10*60*1000L;
+    private final SearchCache<String,List<SearchResult>> searchCache=new SearchCache<>(48,SEARCH_CACHE_TTL_MS);
+    private SearchIndex searchIndex;
+    private SearchUi searchUi;
 
     private int dp(int n){return Math.round(getResources().getDisplayMetrics().density*n);}
     private LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setGravity(Gravity.CENTER_VERTICAL);return r;}
@@ -141,9 +154,10 @@ public final class MainActivity extends Activity implements LocationListener {
         active=false;generation++;areaGeneration++;lastArea=null;
         ui.removeCallbacks(refresh);ui.removeCallbacks(local);
         if(pending!=null)pending.cancel(true);
+        if(searchUi!=null)searchUi.dismiss();
         gps.removeUpdates(this);super.onStop();
     }
-    @Override protected void onDestroy(){map.shutdown();work.shutdownNow();radar.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(searchUi!=null)searchUi.dismiss();map.shutdown();work.shutdownNow();radar.shutdownNow();super.onDestroy();}
     private boolean hasLocation(){return checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)==PackageManager.PERMISSION_GRANTED;}
     private void subscribe(){
         if(!active || !hasLocation())return;
@@ -197,8 +211,8 @@ public final class MainActivity extends Activity implements LocationListener {
             ui.removeCallbacks(local);
             ui.postDelayed(local,750);
         }
-        if(!map.center.europe() || map.zoom<13 || map.corner(1).lat()<map.corner(-1).lat()-.12){
-            map.clear();source=map.center.europe()?"Zoom in for transit":"Outside Europe";count(0);return;
+        if(!map.center.validTransitPoint() || map.zoom<13 || map.corner(1).lat()<map.corner(-1).lat()-.12){
+            map.clear();source=map.center.validTransitPoint()?"Zoom in for transit":"Outside map bounds";count(0);return;
         }
         if(!map.center.berlin() && lastEuropeanCenter!=null && map.zoom==lastEuropeanZoom
                 && lastEuropeanCenter.meters(map.center)<40 && SystemClock.elapsedRealtime()-lastEuropeanLoad<75000
@@ -308,21 +322,340 @@ public final class MainActivity extends Activity implements LocationListener {
         });
     }
     private void search(){
-        EditText text=new EditText(this);text.setSingleLine();text.setHint("Address, station or city");
-        new AlertDialog.Builder(this).setTitle("Where to?").setView(text)
-                .setPositiveButton("Find",(d,i)->{
-                    String query=text.getText().toString().trim();
-                    if(query.isEmpty())return;
-                    load("Finding places…",()->new Geocoder(this).getFromLocationName(query,8),list->{
-                        List<String> labels=new ArrayList<>();
-                        if(list!=null)for(Address a:list)labels.add(a.getAddressLine(0));
-                        choose("Places",labels,j->{Address place=list.get(j);destination(labels.get(j),Geo.at(place.getLatitude(),place.getLongitude()));});
-                    });
-                }).setNeutralButton("Explore cities",(d,i)->{
-                    Geo[] cities={Geo.at(52.521,13.412),Geo.at(48.14,11.56),Geo.at(53.551,9.994),Geo.at(50.942,6.958),
-                            Geo.at(48.206,16.349),Geo.at(48.858,2.348),Geo.at(50.084,14.427),Geo.at(51.507,-.125)};
-                    choose("Explore Europe",Arrays.asList("Berlin","Munich","Hamburg","Cologne","Vienna","Paris","Prague","London"),j->map.go(cities[j]));
-                }).setNegativeButton("Close",null).show();
+        if(searchUi!=null)searchUi.dismiss();
+        searchUi=new SearchUi();
+        searchUi.show();
+    }
+    private SearchIndex placeIndex(){
+        if(searchIndex!=null)return searchIndex;
+        SearchIndex index=new SearchIndex();
+        for(String file:new String[]{"places.tsv","Stops/links.tsv"}){
+            try(java.io.BufferedReader reader=new java.io.BufferedReader(
+                    new java.io.InputStreamReader(getAssets().open(file),java.nio.charset.StandardCharsets.UTF_8))){
+                String row;
+                while((row=reader.readLine())!=null)index.add(row);
+            }catch(java.io.IOException ignored){}
+        }
+        searchIndex=index;
+        return index;
+    }
+    /** Bounds for Geocoder viewport bias; null when the current view is not a useful region. */
+    private double[] searchBounds(){
+        if(map.getWidth()<=0 || map.getHeight()<=0 || !map.center.validTransitPoint())return null;
+        Geo nw=map.corner(-1),se=map.corner(1);
+        double llLat=se.lat(),llLon=nw.lon(),urLat=nw.lat(),urLon=se.lon();
+        if(!(urLat>llLat) || !(urLon>llLon))return null;
+        if(urLat-llLat>90 || urLon-llLon>180)return null;
+        return new double[]{llLat,llLon,urLat,urLon};
+    }
+    private void explore(){
+        SearchIndex index=placeIndex();
+        List<String> names=index.groups();
+        if(names.isEmpty()){toast("City list unavailable");return;}
+        choose("Explore cities · coverage varies",names,i->{
+            String group=names.get(i);
+            List<SearchIndex.Place> places=new ArrayList<>(index.group(group));
+            places.sort(Comparator.comparing(row->row.region));
+            List<String> labels=new ArrayList<>();
+            for(SearchIndex.Place place:places)labels.add(place.label());
+            choose(group,labels,j->map.go(Geo.at(places.get(j).lat,places.get(j).lon)));
+        });
+    }
+    private static final class SearchRow {
+        static final int HEADER=0, RESULT=1, NOTE=2, LOADING=3;
+        final int kind;
+        final String text;
+        final SearchResult result;
+        private SearchRow(int kind,String text,SearchResult result){this.kind=kind;this.text=text;this.result=result;}
+        static SearchRow header(String text){return new SearchRow(HEADER,text,null);}
+        static SearchRow note(String text){return new SearchRow(NOTE,text,null);}
+        static SearchRow result(SearchResult result){return new SearchRow(RESULT,null,result);}
+        static SearchRow loading(){return new SearchRow(LOADING,null,null);}
+    }
+    private final class SearchAdapter extends BaseAdapter {
+        final List<SearchRow> rows=new ArrayList<>();
+        @Override public int getCount(){return rows.size();}
+        @Override public Object getItem(int position){return rows.get(position);}
+        @Override public long getItemId(int position){return position;}
+        @Override public int getViewTypeCount(){return 4;}
+        @Override public int getItemViewType(int position){return rows.get(position).kind;}
+        @Override public boolean areAllItemsEnabled(){return false;}
+        @Override public boolean isEnabled(int position){return rows.get(position).kind==SearchRow.RESULT;}
+        @Override public View getView(int position,View convertView,ViewGroup parent){
+            SearchRow row=rows.get(position);
+            if(row.kind==SearchRow.HEADER){
+                TextView header=label(row.text.toUpperCase(Locale.ROOT),11,LIME);
+                header.setLetterSpacing(.08f);
+                header.setPadding(dp(14),dp(12),dp(14),dp(4));
+                return header;
+            }
+            if(row.kind==SearchRow.RESULT){
+                LinearLayout box=new LinearLayout(MainActivity.this);
+                box.setOrientation(LinearLayout.VERTICAL);
+                box.setPadding(dp(14),dp(9),dp(14),dp(9));
+                box.addView(label(row.result.name,16,Color.WHITE));
+                if(row.result.detail!=null && !row.result.detail.isEmpty()){
+                    TextView detail=label(row.result.detail,12,0xff9aaec5);
+                    detail.setTypeface(Typeface.DEFAULT);
+                    box.addView(detail);
+                }
+                return box;
+            }
+            if(row.kind==SearchRow.LOADING){
+                LinearLayout box=row();
+                box.setPadding(dp(14),dp(8),dp(14),dp(8));
+                ProgressBar spinner=new ProgressBar(MainActivity.this,null,android.R.attr.progressBarStyleSmall);
+                spinner.setIndeterminateTintList(ColorStateList.valueOf(LIME));
+                LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(dp(18),dp(18));
+                size.setMargins(0,0,dp(10),0);
+                box.addView(spinner,size);
+                TextView note=label("Searching nearby…",13,0xff9aaec5);
+                note.setTypeface(Typeface.DEFAULT);
+                box.addView(note);
+                return box;
+            }
+            TextView note=label(row.text,13,0xff9aaec5);
+            note.setTypeface(Typeface.DEFAULT);
+            note.setSingleLine(false);
+            note.setMaxLines(2);
+            note.setPadding(dp(14),dp(10),dp(14),dp(10));
+            return note;
+        }
+    }
+    /** As-you-type search dialog: local city rows first, debounced Geocoder rows after. */
+    private final class SearchUi {
+        final Dialog dialog;
+        final EditText input;
+        final ListView list;
+        final SearchAdapter adapter=new SearchAdapter();
+        final Map<String,Long> inFlight=new HashMap<>();
+        long queryGeneration;
+        String query="", key="";
+        Runnable debounce;
+        List<SearchResult> locals=Collections.emptyList();
+        List<SearchResult> remote;
+        boolean pending, failed, closed;
+
+        SearchUi(){
+            dialog=new Dialog(MainActivity.this);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            FrameLayout wrapper=new FrameLayout(MainActivity.this);
+            wrapper.setPadding(dp(10),dp(10),dp(10),dp(10));
+            LinearLayout panel=new LinearLayout(MainActivity.this);
+            panel.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable panelBg=new GradientDrawable();
+            panelBg.setColor(PANEL);
+            panelBg.setCornerRadius(dp(18));
+            panelBg.setStroke(dp(1),0xff2b405c);
+            panel.setBackground(panelBg);
+            panel.setPadding(dp(8),dp(8),dp(8),dp(6));
+
+            input=new EditText(MainActivity.this);
+            input.setSingleLine(true);
+            input.setHint("Address, station or city");
+            input.setHintTextColor(0xff8ea1ba);
+            input.setTextColor(Color.WHITE);
+            input.setTextSize(17);
+            input.setPadding(dp(14),dp(12),dp(14),dp(12));
+            GradientDrawable field=new GradientDrawable();
+            field.setColor(NAVY);
+            field.setCornerRadius(dp(14));
+            input.setBackground(field);
+            input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+            panel.addView(input,new LinearLayout.LayoutParams(-1,-2));
+
+            list=new ListView(MainActivity.this);
+            list.setDivider(null);
+            list.setDividerHeight(0);
+            list.setAdapter(adapter);
+            list.setItemsCanFocus(false);
+            panel.addView(list,new LinearLayout.LayoutParams(-1,dp(56)));
+            list.setOnItemClickListener((parent,view,position,id)->{
+                SearchRow row=adapter.rows.get(position);
+                if(row.kind!=SearchRow.RESULT || row.result==null)return;
+                SearchResult result=row.result;
+                dialog.dismiss();
+                destination(result.name,Geo.at(result.lat,result.lon));
+            });
+
+            LinearLayout footer=row();
+            cell(footer,button("Explore cities",LIME,()->{dialog.dismiss();explore();}),1.7f);
+            cell(footer,button("Close",PANEL,dialog::dismiss),1f);
+            panel.addView(footer,new LinearLayout.LayoutParams(-1,-2));
+
+            wrapper.addView(panel,new FrameLayout.LayoutParams(-1,-2));
+            dialog.setContentView(wrapper,new ViewGroup.LayoutParams(-1,-2));
+            dialog.setCanceledOnTouchOutside(true);
+            dialog.setOnDismissListener(d->onDismissed());
+            Window window=dialog.getWindow();
+            if(window!=null){
+                window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+                        |WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                int width=Math.min(getResources().getDisplayMetrics().widthPixels-dp(16),dp(560));
+                window.setLayout(width,WindowManager.LayoutParams.WRAP_CONTENT);
+                window.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+            }
+
+            input.addTextChangedListener(new TextWatcher(){
+                @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                @Override public void onTextChanged(CharSequence s,int start,int before,int count){}
+                @Override public void afterTextChanged(Editable s){onQueryChanged(s.toString());}
+            });
+            input.setOnEditorActionListener((v,action,event)->{
+                if(action==EditorInfo.IME_ACTION_SEARCH && debounce!=null){
+                    Runnable run=debounce;
+                    debounce=null;
+                    ui.removeCallbacks(run);
+                    run.run();
+                    return true;
+                }
+                return action==EditorInfo.IME_ACTION_SEARCH;
+            });
+            rebuild();
+        }
+
+        void show(){
+            dialog.show();
+            input.requestFocus();
+            input.postDelayed(()->{
+                if(closed)return;
+                InputMethodManager keyboard=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+                if(keyboard!=null)keyboard.showSoftInput(input,0);
+            },120);
+        }
+
+        void dismiss(){
+            if(dialog.isShowing())dialog.dismiss();
+            else onDismissed();
+        }
+
+        void onDismissed(){
+            if(closed)return;
+            closed=true;
+            queryGeneration++;
+            if(debounce!=null){ui.removeCallbacks(debounce);debounce=null;}
+            if(searchUi==this)searchUi=null;
+        }
+
+        void onQueryChanged(String raw){
+            if(closed)return;
+            long token=++queryGeneration;
+            if(debounce!=null){ui.removeCallbacks(debounce);debounce=null;}
+            query=raw==null?"":raw.trim();
+            String normalized=SearchIndex.normalize(query);
+            locals=normalized.isEmpty()?Collections.emptyList()
+                    :placeIndex().search(query,SEARCH_LOCAL_LIMIT,map.center.validTransitPoint()?map.center:null);
+            remote=null;pending=false;failed=false;
+            if(normalized.length()<2){key="";rebuild();return;}
+            key=SearchCache.key(query,map.center.lat(),map.center.lon());
+            List<SearchResult> cached=searchCache.get(key);
+            if(cached!=null){remote=cached;rebuild();return;}
+            pending=true;
+            rebuild();
+            final String text=query, cacheKey=key;
+            debounce=()->beginGeocode(token,text,cacheKey);
+            ui.postDelayed(debounce,SEARCH_DEBOUNCE_MS);
+        }
+
+        void beginGeocode(long token,String text,String cacheKey){
+            if(closed || token!=queryGeneration)return;
+            debounce=null;
+            List<SearchResult> cached=searchCache.get(cacheKey);
+            if(cached!=null){pending=false;remote=cached;rebuild();return;}
+            if(inFlight.containsKey(cacheKey)){inFlight.put(cacheKey,token);return;}
+            inFlight.put(cacheKey,token);
+            final double[] bounds=searchBounds();
+            work.execute(()->{
+                List<SearchResult> results=null;
+                try{
+                    Geocoder geocoder=new Geocoder(MainActivity.this);
+                    List<Address> found=bounds!=null
+                            ?geocoder.getFromLocationName(text,SEARCH_GEOCODER_LIMIT,bounds[0],bounds[1],bounds[2],bounds[3])
+                            :geocoder.getFromLocationName(text,SEARCH_GEOCODER_LIMIT);
+                    results=addressResults(found);
+                }catch(Exception ignored){}
+                final List<SearchResult> delivered=results;
+                ui.post(()->finishGeocode(cacheKey,delivered));
+            });
+        }
+
+        void finishGeocode(String cacheKey,List<SearchResult> results){
+            Long wanted=inFlight.remove(cacheKey);
+            if(results!=null)searchCache.put(cacheKey,results);
+            if(closed || !dialog.isShowing())return;
+            // Generation + key guard: a slow answer for an older query is cached but never shown.
+            if(wanted==null || wanted.longValue()!=queryGeneration || !cacheKey.equals(key))return;
+            pending=false;
+            failed=results==null;
+            remote=results;
+            rebuild();
+        }
+
+        List<SearchResult> addressResults(List<Address> found){
+            List<SearchResult> results=new ArrayList<>();
+            if(found==null)return results;
+            for(Address address:found){
+                if(address==null)continue;
+                String name=address.getAddressLine(0);
+                if(name==null || name.trim().isEmpty())name=address.getFeatureName();
+                if(name==null || name.trim().isEmpty())name=address.getLocality();
+                if(name==null || name.trim().isEmpty())continue;
+                name=name.trim();
+                String detail=address.getLocality();
+                if(detail==null || detail.trim().isEmpty())detail=address.getAdminArea();
+                if(detail==null || detail.trim().isEmpty() || name.contains(detail.trim()))detail=address.getCountryName();
+                if(detail!=null && (detail.trim().isEmpty() || name.contains(detail.trim())))detail=null;
+                if(detail!=null)detail=detail.trim();
+                results.add(new SearchResult(name,detail,address.getLatitude(),address.getLongitude()));
+            }
+            return results;
+        }
+
+        void rebuild(){
+            if(closed)return;
+            List<SearchRow> next=new ArrayList<>();
+            if(SearchIndex.normalize(query).isEmpty()){
+                next.add(SearchRow.note("Search a city or address"));
+            }else{
+                if(!locals.isEmpty()){
+                    next.add(SearchRow.header("Cities"));
+                    for(SearchResult result:locals)next.add(SearchRow.result(result));
+                }
+                if(SearchIndex.normalize(query).length()<2){
+                    next.add(SearchRow.note(next.isEmpty()?"Keep typing to search addresses":"Keep typing for address results"));
+                }else if(pending){
+                    next.add(SearchRow.header("Places"));
+                    next.add(SearchRow.loading());
+                }else if(failed){
+                    next.add(SearchRow.note("Address search unavailable. Check your connection and try again."));
+                }else if(remote!=null && !remote.isEmpty()){
+                    next.add(SearchRow.header("Places"));
+                    for(SearchResult result:remote)next.add(SearchRow.result(result));
+                }else if(remote!=null){
+                    next.add(SearchRow.note(locals.isEmpty()?"No matches for “"+query+"”":"No matching addresses"));
+                }
+            }
+            adapter.rows.clear();
+            adapter.rows.addAll(next);
+            adapter.notifyDataSetChanged();
+            resizeList();
+        }
+
+        void resizeList(){
+            int height=0;
+            for(SearchRow row:adapter.rows){
+                if(row.kind==SearchRow.HEADER)height+=dp(32);
+                else if(row.kind==SearchRow.RESULT)height+=dp(54);
+                else if(row.kind==SearchRow.LOADING)height+=dp(44);
+                else height+=dp(56);
+            }
+            int max=Math.min(dp(330),getResources().getDisplayMetrics().heightPixels/2);
+            height=Math.max(dp(56),Math.min(max,height+dp(2)));
+            ViewGroup.LayoutParams params=list.getLayoutParams();
+            if(params.height!=height){params.height=height;list.setLayoutParams(params);}
+        }
     }
     private void destination(String name,Geo q){
         new AlertDialog.Builder(this).setTitle(name).setMessage("Show this place or plan a trip from the map center.")
@@ -331,23 +664,45 @@ public final class MainActivity extends Activity implements LocationListener {
     }
     private void nearby(){
         Geo center=map.center;
-        if(!center.europe()){toast("Move the map to Europe");return;}
-        load("Finding nearby stops…",()->Boards.stops(center),stops->{
+        if(!center.validTransitPoint()){toast("Choose a valid map area");return;}
+        load("Finding nearby stops…",()->Boards.stops(center,getAssets()::open),stops->{
             List<String> names=new ArrayList<>();
             for(Boards.Stop s:stops)names.add(s.name+"  ·  "+s.distance+" m");
-            choose("Near map center",names,i->{
+            boolean mapped=!stops.isEmpty() && stops.get(0).mapped!=null;
+            choose(mapped?(stops.get(0).id.startsWith("local:freq")?"Service intervals · local time":"Mapped locations"):"Near map center",names,i->{
                 Boards.Stop s=stops.get(i);
+                if(s.mapped!=null){
+                    boolean gt=s.id.startsWith("local:freqGT"),ec=s.id.startsWith("local:freqEC"),airport=s.id.startsWith("local:air");
+                    String credit=gt?"AhíViene · Municipalidad de Guatemala (DMU / DIGM)":ec?"Morlaco · Cuenca en Datos · noncommercial":
+                            airport?"OurAirports":"OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors";
+                    boolean operator=s.id.startsWith("osm:MT:") || s.id.startsWith("osm:SM:") || s.id.startsWith("osm:KZ:");
+                    String url=s.id.startsWith("osm:MT:")?"https://www.publictransport.com.mt/routes-timetables-view-all-routes/":
+                            s.id.startsWith("osm:SM:")?"https://www.aass.sm/site/home/trasporti/servizio-autobus/servizio-autobus-di-linea-e-scolastico/orari.html":
+                            s.id.startsWith("osm:KZ:")?"https://cts.gov.kz/ru/":
+                            gt?"https://ahiviene.vercel.app/datos":ec?"https://github.com/NezuSas/morlaco#licencia-de-los-datos":
+                            airport?"https://ourairports.com/data/":"https://www.openstreetmap.org/copyright";
+                    String detail=gt||ec?"Today's estimated service intervals · local time":"Mapped location";
+                    new AlertDialog.Builder(this).setTitle(s.name)
+                            .setMessage(detail+"\n"+s.mapped+"\n\nExact departures and live positions unavailable.\n"+credit)
+                            .setPositiveButton("Show on map",(d,j)->map.showStop(s.place))
+                            .setNeutralButton(operator?"Operator":"Source",(d,j)->{
+                                try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
+                                catch(ActivityNotFoundException e){toast(url);}
+                            })
+                            .setNegativeButton("Close",null).show();
+                    return;
+                }
                 load("Loading departures…",()->Boards.departures(s),board->{
                     if(board.isEmpty())toast("No upcoming departures");
                     else new AlertDialog.Builder(this).setTitle(s.name).setItems(board.toArray(new String[0]),null)
-                            .setPositiveButton("Show stop",(d,j)->map.go(s.place)).show();
+                            .setPositiveButton("Show stop",(d,j)->map.showStop(s.place)).show();
                 });
             });
         });
     }
     private void routes(Geo to){
         Geo from=map.center;
-        if(!from.europe()||!to.europe()){toast("Choose places in Europe");return;}
+        if(!from.validTransitPoint()||!to.validTransitPoint()){toast("Choose valid places");return;}
         load("Finding transit routes…",()->Boards.routes(from,to),results->{
             List<String> descriptions=new ArrayList<>();
             for(Boards.Journey j:results)descriptions.add(j.description);

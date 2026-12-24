@@ -1,0 +1,104 @@
+Asia	AF	Afghanistan	Kabul	34.51864	69.18131
+Asia	BH	Bahrain	Manama	26.23614	50.58305
+Asia	BD	Bangladesh	Dhaka	23.72501	90.40663
+Asia	BT	Bhutan	Thimphu	27.47299	89.63901
+Asia	BN	Brunei	Bandar Seri Begawan	4.88333	114.93328
+Asia	IR	Iran	Tehran	35.67389	51.4224
+Asia	IQ	Iraq	Baghdad	33.34059	44.39192
+Asia	JO	Jordan	Amman	31.95197	35.93135
+Asia	KW	Kuwait	Kuwait City	29.37166	47.97635
+Asia	KG	Kyrgyzstan	Bishkek	42.87503	74.58326
+Asia	LA	Laos	Vientiane	17.96669	102.59998
+Asia	LB	Lebanon	Beirut	33.87392	35.50776
+Asia	MV	Maldives	Malé	4.16671	73.49995
+Asia	MN	Mongolia	Ulaanbaatar	47.91862	106.91467
+Asia	MM	Myanmar	Naypyidaw	19.7685	96.11667
+Asia	NP	Nepal	Kathmandu	27.71864	85.3147
+Asia	KP	North Korea	Pyongyang	39.02139	125.75275
+Asia	PS	Palestine	Ramallah	31.904	35.205
+Asia	PH	Philippines	Manila	14.6061	120.98027
+Asia	QA	Qatar	Doha	25.28656	51.53297
+Asia	SA	Saudi Arabia	Riyadh	24.64278	46.7708
+Asia	SY	Syria	Damascus	33.50198	36.29805
+Asia	TJ	Tajikistan	Dushanbe	38.56003	68.77388
+Asia	TL	Timor-Leste	Dili	-8.55939	125.57946
+Asia	TM	Turkmenistan	Ashgabat	37.95	58.3833
+Asia	UZ	Uzbekistan	Tashkent	41.31365	69.29299
+Asia	VN	Vietnam	Hanoi	21.03527	105.84807
+Asia	YE	Yemen	Sanaa	15.35668	44.20465
+Africa	AO	Angola	Luanda	-8.83634	13.23248
+Africa	BJ	Benin	Cotonou	6.40195	2.51804
+Africa	BW	Botswana	Gaborone	-24.64631	25.91195
+Africa	BF	Burkina Faso	Ouagadougou	12.37226	-1.52667
+Africa	BI	Burundi	Bujumbura	-3.37609	29.36001
+Africa	CV	Cape Verde	Praia	14.9167	-23.51669
+Africa	CF	Central African Republic	Bangui	4.36664	18.55829
+Africa	TD	Chad	N'Djamena	12.11504	15.0472
+Africa	KM	Comoros	Moroni	-11.70416	43.24024
+Africa	CG	Congo	Brazzaville	-4.25724	15.28274
+Africa	CD	DR Congo	Kinshasa	-4.32778	15.31303
+Africa	DJ	Djibouti	Djibouti	11.59502	43.148
+Africa	GQ	Equatorial Guinea	Malabo	3.75001	8.78328
+Africa	ER	Eritrea	Asmara	15.33334	38.93332
+Africa	SZ	Eswatini	Mbabane	-26.31665	31.13333
+Africa	GA	Gabon	Libreville	0.38539	9.45796
+Africa	GM	Gambia	Banjul	13.45388	-16.5917
+Africa	GN	Guinea	Conakry	9.53347	-13.68218
+Africa	GW	Guinea-Bissau	Bissau	11.86502	-15.59836
+Africa	LS	Lesotho	Maseru	-29.31667	27.48327
+Africa	LR	Liberia	Monrovia	6.31458	-10.79966
+Africa	LY	Libya	Tripoli	32.8925	13.18001
+Africa	MG	Madagascar	Antananarivo	-18.91469	47.51468
+Africa	MW	Malawi	Lilongwe	-13.9833	33.7833
+Africa	MR	Mauritania	Nouakchott	18.08643	-15.97534
+Africa	MU	Mauritius	Port Louis	-20.16664	57.49999
+Africa	MZ	Mozambique	Maputo	-25.95333	32.58722
+Africa	NA	Namibia	Windhoek	-22.57001	17.08355
+Africa	NE	Niger	Niamey	13.51865	2.11471
+Africa	RW	Rwanda	Kigali	-1.95164	30.05859
+Africa	SN	Senegal	Dakar	14.71778	-17.47508
+Africa	SC	Seychelles	Victoria	-4.61663	55.44999
+Africa	SL	Sierra Leone	Freetown	8.47196	-13.23616
+Africa	SO	Somalia	Mogadishu	2.06863	45.36473
+Africa	SS	South Sudan	Juba	4.85	31.58
+Africa	SD	Sudan	Khartoum	15.59002	32.53223
+Africa	ST	São Tomé and Príncipe	São Tomé	0.3334	6.73332
+Africa	TZ	Tanzania	Dar es Salaam	-6.79807	39.2664
+Africa	TG	Togo	Lomé	6.13388	1.22081
+Africa	UG	Uganda	Kampala	0.31861	32.58138
+Africa	ZM	Zambia	Lusaka	-15.4147	28.28138
+Africa	ZW	Zimbabwe	Harare	-17.81584	31.04276
+North America	AG	Antigua and Barbuda	Saint John's	17.11804	-61.85003
+North America	BS	Bahamas	Nassau	25.08339	-77.35004
+North America	BB	Barbados	Bridgetown	13.102	-59.61653
+North America	BZ	Belize	Belmopan	17.25203	-88.76707
+North America	CU	Cuba	Havana	23.1339	-82.36613
+North America	DM	Dominica	Roseau	15.30102	-61.38701
+North America	DO	Dominican Republic	Santo Domingo	18.47202	-69.90203
+North America	SV	El Salvador	San Salvador	13.71195	-89.20499
+North America	GD	Grenada	Saint George's	12.05263	-61.74164
+North America	GT	Guatemala	Guatemala City	14.62308	-90.52891
+North America	HT	Haiti	Port-au-Prince	18.54297	-72.33798
+North America	HN	Honduras	Tegucigalpa	14.10399	-87.21948
+North America	JM	Jamaica	Kingston	17.97708	-76.76743
+North America	PA	Panama	Panama City	8.96996	-79.53498
+North America	KN	Saint Kitts and Nevis	Basseterre	17.30203	-62.71701
+North America	LC	Saint Lucia	Castries	14.00197	-61.00001
+North America	VC	Saint Vincent and the Grenadines	Kingstown	13.14828	-61.21206
+North America	TT	Trinidad and Tobago	Port-of-Spain	10.652	-61.51703
+South America	EC	Ecuador	Quito	-0.21304	-78.502
+South America	GY	Guyana	Georgetown	6.80197	-58.16703
+South America	PY	Paraguay	Asunción	-25.29446	-57.64345
+South America	SR	Suriname	Paramaribo	5.83503	-55.16703
+Oceania	FJ	Fiji	Suva	-18.13302	178.44171
+Oceania	KI	Kiribati	Tarawa	1.33819	173.01757
+Oceania	MH	Marshall Islands	Majuro	7.103	171.38
+Oceania	FM	Micronesia	Palikir	6.91664	158.14997
+Oceania	NR	Nauru	Yaren	-0.548	166.92
+Oceania	PW	Palau	Melekeok	7.4874	134.62655
+Oceania	PG	Papua New Guinea	Port Moresby	-9.46471	147.1925
+Oceania	WS	Samoa	Apia	-13.84154	-171.73864
+Oceania	SB	Solomon Islands	Honiara	-9.43799	159.94977
+Oceania	TO	Tonga	Nuku'alofa	-21.13851	-175.22056
+Oceania	TV	Tuvalu	Funafuti	-8.51665	179.21665
+Oceania	VU	Vanuatu	Port Vila	-17.73335	168.31664

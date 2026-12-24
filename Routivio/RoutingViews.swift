@@ -1,7 +1,7 @@
 import SwiftUI
 
 extension Station {
-    private func showArea(_ point: Coordinate) {
+    func showArea(_ point: Coordinate) {
         plan.clearRoute()
         feed.filterToRoute(nil)
         feed.selectedLineID = nil
@@ -30,31 +30,122 @@ extension Station {
         field("Address, station or landmark",$plan.searchQuery)
             .onSubmit { reload() }
             .onChange(of:plan.searchQuery) { plan.searchPlaces(region:feed.visibleRegion) }
-        if plan.isSearching { ProgressView() }
-        else if let error = plan.searchError { Text(error).foregroundStyle(.orange) }
-        else if plan.searchQuery.count < 2 {
-            caption("Jump to a map · coverage varies by operator")
-            destinations("Germany · 16 states", MapDestination.germany)
-            destinations("Europe by country", MapDestination.europe)
-            caption("Suggested searches")
-            ForEach(["Alexanderplatz","Berlin Hauptbahnhof","Vienna, Austria","Paris, France","Prague, Czechia","London, UK","Madrid, Spain"],id:\.self) { place in
-                Button { plan.searchQuery = place } label: { Label(place,systemImage:"arrow.up.left").row() }
-            }
-        } else if plan.searchResults.isEmpty { Text("No matching places") }
-        ForEach(plan.searchResults) { place in
-            HStack {
-                Button { plan.selectPlace(place); feed.activeSheet = .routes } label: {
-                    VStack(alignment:.leading) {
-                        Text(place.name).bold()
-                        caption(place.subtitle)
-                    }.row()
+        if trimmedSearch.count < 2 {
+            searchHome
+        } else {
+            searchFeedback
+            if !plan.searchSuggestions.isEmpty {
+                caption("Suggestions")
+                ForEach(plan.searchSuggestions) { suggestion in
+                    suggestionRow(suggestion)
                 }
-                Button {
-                    showArea(place.coordinate)
-                } label: {
-                    Image(systemName:"map.fill").frame(width:44,height:44).foregroundStyle(Color.lime)
-                }.accessibilityLabel("Show \(place.name) on map")
             }
+            if !visibleSearchResults.isEmpty {
+                if !plan.searchSuggestions.isEmpty { caption("Places") }
+                ForEach(visibleSearchResults) { place in
+                    placeRow(place)
+                }
+            }
+        }
+    }
+
+    private var trimmedSearch: String {
+        plan.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// MapKit can suggest the same name that the full search returns; keep the
+    /// fast completion row and drop the duplicate below it.
+    private var visibleSearchResults: [PlaceResult] {
+        let suggested = Set(plan.searchSuggestions.map { PlaceSearchText.normalized($0.title) })
+        return plan.searchResults.filter { !suggested.contains(PlaceSearchText.normalized($0.name)) }
+    }
+
+    @ViewBuilder private var searchFeedback: some View {
+        if plan.isSearching && plan.searchSuggestions.isEmpty && plan.searchResults.isEmpty {
+            HStack(spacing:8) { ProgressView(); caption("Searching…") }
+        } else if plan.isSearching {
+            HStack(spacing:8) { ProgressView().controlSize(.small); caption("Searching more places…") }
+        }
+        if let error = plan.searchError { Text(error).foregroundStyle(.orange) }
+        if !plan.isSearching && plan.searchError == nil
+            && plan.searchSuggestions.isEmpty && plan.searchResults.isEmpty {
+            Text("No matching places")
+        }
+    }
+
+    @ViewBuilder private var searchHome: some View {
+        if !plan.recentPlaces.isEmpty {
+            caption("Recent")
+            ForEach(plan.recentPlaces) { place in
+                HStack {
+                    Button { plan.selectPlace(place); feed.activeSheet = .routes } label: {
+                        VStack(alignment:.leading) {
+                            Text(place.name).bold()
+                            caption(place.subtitle)
+                        }.row()
+                    }
+                    Button { showArea(place.coordinate) } label: {
+                        Image(systemName:"map.fill").frame(width:44,height:44).foregroundStyle(Color.lime)
+                    }.accessibilityLabel("Show \(place.name) on map")
+                }
+            }
+        }
+        caption("Choose an area, then open Nearby for stops and service details.")
+        ForEach(MapDestination.groups, id: \.self) { group in
+            destinations(group, MapDestination.all.filter { $0.group == group }.sorted { $0.region < $1.region })
+        }
+        caption("Suggested searches")
+        ForEach(["Alexanderplatz","Berlin Hauptbahnhof","Vienna, Austria","Paris, France","Prague, Czechia","London, UK","Madrid, Spain"],id:\.self) { place in
+            Button { plan.searchQuery = place } label: { Label(place,systemImage:"arrow.up.left").row() }
+        }
+    }
+
+    @ViewBuilder private func suggestionRow(_ suggestion: PlaceSuggestion) -> some View {
+        HStack {
+            Button {
+                Task {
+                    if let place = await plan.resolveSuggestion(suggestion) {
+                        plan.selectPlace(place)
+                        feed.activeSheet = .routes
+                    }
+                }
+            } label: {
+                HStack(alignment:.center, spacing:10) {
+                    Image(systemName:"magnifyingglass").foregroundStyle(Color.lime)
+                    VStack(alignment:.leading) {
+                        Text(suggestion.title).bold()
+                        caption(suggestion.subtitle)
+                    }
+                    Spacer()
+                    if plan.resolvingSuggestionID == suggestion.id { ProgressView() }
+                    else { Image(systemName:"chevron.right").font(.caption) }
+                }.row()
+            }
+            Button {
+                Task {
+                    if let place = await plan.resolveSuggestion(suggestion) {
+                        showArea(place.coordinate)
+                    }
+                }
+            } label: {
+                Image(systemName:"map.fill").frame(width:44,height:44).foregroundStyle(Color.lime)
+            }.accessibilityLabel("Show \(suggestion.title) on map")
+        }
+    }
+
+    @ViewBuilder private func placeRow(_ place: PlaceResult) -> some View {
+        HStack {
+            Button { plan.selectPlace(place); feed.activeSheet = .routes } label: {
+                VStack(alignment:.leading) {
+                    Text(place.name).bold()
+                    caption(place.subtitle)
+                }.row()
+            }
+            Button {
+                showArea(place.coordinate)
+            } label: {
+                Image(systemName:"map.fill").frame(width:44,height:44).foregroundStyle(Color.lime)
+            }.accessibilityLabel("Show \(place.name) on map")
         }
     }
     @ViewBuilder var suggestions: some View {
@@ -106,6 +197,7 @@ extension Station {
                 Spacer()
                 Button("Clear route") { plan.clearRoute(); feed.activeSheet = nil }.foregroundStyle(.orange)
             }.frame(minHeight:44)
+            routeVehiclesList
             ForEach(path.legs) { leg in
                 VStack(alignment:.leading,spacing:9) {
                     HStack {
@@ -127,6 +219,30 @@ extension Station {
             }
         }
     }
+
+    /// Live vehicles on the chosen route. `displayedVehicles` is already
+    /// narrowed to the active route's lines whenever one is selected.
+    private var routeVehicles: [Vehicle] { feed.displayedVehicles }
+
+    @ViewBuilder private var routeVehiclesList: some View {
+        if !routeVehicles.isEmpty {
+            caption("Active on this route · \(routeVehicles.count)")
+            ForEach(routeVehicles) { vehicle in
+                Button { feed.openVehicle(id: vehicle.id) } label: {
+                    HStack {
+                        Ticket(line: vehicle.line)
+                        VStack(alignment:.leading) {
+                            Text(vehicle.direction).bold()
+                            if let stop = vehicle.nextStop { caption("Next · " + stop.name) }
+                        }
+                        Spacer()
+                        if let delay = vehicle.delay { Timing(seconds: delay) }
+                        Image(systemName:"chevron.right").font(.caption)
+                    }.row()
+                }
+            }
+        }
+    }
 }
 
 // Navigation shortcuts only. The feed accepts every local viewport independently.
@@ -135,81 +251,21 @@ private struct MapDestination: Identifiable {
     let city: String
     let point: Coordinate
     var id: String { region }
-    init(_ region: String, _ city: String, _ latitude: Double, _ longitude: Double) {
-        self.region = region
-        self.city = city
-        point = Coordinate(latitude:latitude,longitude:longitude)
+    let group: String
+    static let all: [Self] = {
+        guard let url = Bundle.main.url(forResource:"places",withExtension:"tsv"),
+              let text = try? String(contentsOf:url,encoding:.utf8) else { return [] }
+        let additional = Bundle.main.resourceURL.flatMap {
+            try? String(contentsOf:$0.appendingPathComponent("Stops/links.tsv"),encoding:.utf8)
+        } ?? ""
+        return (text+"\n"+additional).split(whereSeparator: \.isNewline).compactMap { row in
+            let values = row.split(separator:"\t")
+            guard values.count == 6, let lat = Double(values[4]), let lon = Double(values[5]) else { return nil }
+            return Self(region:String(values[2]),city:String(values[3]),
+                        point:Coordinate(latitude:lat,longitude:lon),group:String(values[0]))
+        }
+    }()
+    static let groups = all.reduce(into:[String]()) { groups, item in
+        if !groups.contains(item.group) { groups.append(item.group) }
     }
-
-    static let germany: [Self] = [
-        .init("Baden-Württemberg","Stuttgart",48.784,9.182),
-        .init("Bavaria","Munich",48.14,11.56),
-        .init("Berlin","Alexanderplatz",52.521,13.412),
-        .init("Brandenburg","Potsdam",52.392,13.067),
-        .init("Bremen","Bremen",53.083,8.813),
-        .init("Hamburg","Hamburg",53.551,9.994),
-        .init("Hesse","Frankfurt",50.107,8.664),
-        .init("Lower Saxony","Hanover",52.377,9.742),
-        .init("Mecklenburg-Western Pomerania","Rostock",54.078,12.131),
-        .init("North Rhine-Westphalia","Cologne",50.942,6.958),
-        .init("Rhineland-Palatinate","Mainz",50.001,8.259),
-        .init("Saarland","Saarbrücken",49.241,6.991),
-        .init("Saxony","Dresden",51.05,13.74),
-        .init("Saxony-Anhalt","Magdeburg",52.131,11.626),
-        .init("Schleswig-Holstein","Kiel",54.315,10.132),
-        .init("Thuringia","Erfurt",50.972,11.038)
-    ]
-    static let europe: [Self] = [
-        .init("Albania","Tirana",41.328,19.819),
-        .init("Andorra","Andorra la Vella",42.506,1.523),
-        .init("Armenia","Yerevan",40.178,44.513),
-        .init("Austria","Vienna",48.206,16.349),
-        .init("Azerbaijan","Baku",40.38,49.849),
-        .init("Belarus","Minsk",53.891,27.551),
-        .init("Belgium","Brussels",50.846,4.357),
-        .init("Bosnia and Herzegovina","Sarajevo",43.855,18.407),
-        .init("Bulgaria","Sofia",42.698,23.322),
-        .init("Croatia","Zagreb",45.805,15.979),
-        .init("Cyprus","Nicosia",35.169,33.36),
-        .init("Czechia","Prague",50.084,14.427),
-        .init("Denmark","Copenhagen",55.673,12.565),
-        .init("Estonia","Tallinn",59.437,24.753),
-        .init("Finland","Helsinki",60.171,24.941),
-        .init("France","Paris",48.858,2.348),
-        .init("Georgia","Tbilisi",41.695,44.801),
-        .init("Germany","Berlin",52.521,13.412),
-        .init("Greece","Athens",37.975,23.735),
-        .init("Guernsey","St Peter Port",49.454,-2.536),
-        .init("Hungary","Budapest",47.498,19.055),
-        .init("Iceland","Reykjavík",64.144,-21.928),
-        .init("Ireland","Dublin",53.348,-6.259),
-        .init("Italy","Rome",41.901,12.501),
-        .init("Kosovo","Pristina",42.662,21.164),
-        .init("Latvia","Riga",56.947,24.12),
-        .init("Liechtenstein","Vaduz",47.14,9.522),
-        .init("Lithuania","Vilnius",54.671,25.284),
-        .init("Luxembourg","Luxembourg",49.6,6.134),
-        .init("Malta","Valletta",35.895,14.509),
-        .init("Moldova","Chișinău",47.024,28.832),
-        .init("Monaco","Monte Carlo",43.738,7.429),
-        .init("Montenegro","Podgorica",42.433,19.267),
-        .init("Netherlands","Amsterdam",52.378,4.9),
-        .init("North Macedonia","Skopje",41.996,21.432),
-        .init("Norway","Oslo",59.911,10.75),
-        .init("Poland","Warsaw",52.23,21.004),
-        .init("Portugal","Lisbon",38.714,-9.14),
-        .init("Romania","Bucharest",44.436,26.102),
-        .init("Russia","Moscow",55.757,37.616),
-        .init("San Marino","San Marino",43.936,12.447),
-        .init("Serbia","Belgrade",44.816,20.46),
-        .init("Slovakia","Bratislava",48.148,17.108),
-        .init("Slovenia","Ljubljana",46.058,14.51),
-        .init("Spain","Madrid",40.417,-3.704),
-        .init("Sweden","Stockholm",59.33,18.059),
-        .init("Switzerland","Zürich",47.378,8.54),
-        .init("Türkiye","Istanbul",41.022,28.974),
-        .init("Ukraine","Kyiv",50.45,30.523),
-        .init("United Kingdom","London",51.507,-0.125),
-        .init("Vatican City","St Peter’s Square",41.902,12.457)
-    ]
 }

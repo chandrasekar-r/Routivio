@@ -33,14 +33,15 @@ These are standalone Swift programs. The Xcode scheme has no XCTest target. The 
 ```zsh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 out=$(mktemp -d)
-sources=(Routivio/{Models,APIModels,RoutingModels,TransitService,EuropeTransit,Drive}.swift)
-for test in RadarFailover BusMotion; do
+sources=(Routivio/{Models,APIModels,RoutingModels,TransitService,EuropeTransit,Drive,PlaceSearch}.swift)
+for test in RadarFailover BusMotion PlaceSearchChecks; do
   xcrun swiftc "${sources[@]}" "Tests/$test.swift" -o "$out/$test" && "$out/$test" || break
 done
 ```
 
 - **RadarFailover** substitutes local HTTP responses to exercise errors, cancellation, stale data, cooldown, recovery and valid empty results.
 - **BusMotion** samples the motion curve at 60 Hz with different reporting intervals and initial speeds. It checks continued movement through a delayed report and a stop at the confirmed endpoint.
+- **PlaceSearchChecks** covers case- and accent-insensitive matching, bundled city ranking and deduplication, cache TTL and LRU eviction, viewport-biased cache keys, result merging and stable place IDs.
 
 ## Optional network check
 
@@ -55,4 +56,5 @@ xcrun swiftc "${sources[@]}" Tests/EuropeSmoke.swift -o "$out/EuropeSmoke" && "$
 1. Run with `-BerlinPreview` in Debug. Pan and rotate the map, then verify the city header, feed label and visible line list update.
 2. Run with `-ViennaPreview` to check estimated movement. Use the console to compare the display callback intervals with actual vehicle movement. A parked vehicle may remain still while callbacks continue.
 3. Remove preview arguments. Test both granted and denied location permission. Try a trip, a nearby departure and a route to a search result.
-4. To measure a visible bus near your real location in Debug, use `-GPSBusTest`. This widens the initial map and keeps the foreground test awake for up to 100 seconds. Remove the argument after testing.
+4. In **Where to?**, type a place name: suggestions should appear first, cached or bundled matches immediately, and the full result list shortly after. Choose a suggestion, then confirm routes load (Berlin uses Transitous with a VBB fallback).
+5. To measure a visible bus near your real location in Debug, use `-GPSBusTest`. This widens the initial map and keeps the foreground test awake for up to 100 seconds. Remove the argument after testing.

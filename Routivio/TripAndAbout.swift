@@ -58,11 +58,11 @@ extension Station {
     @ViewBuilder var about: some View {
         HStack(spacing: 12) {
             RoutivioMark(size: 54)
-            Text("Europe in motion").font(.title2.bold()).foregroundStyle(Color.lime)
+            Text("Transit in motion").font(.title2.bold()).foregroundStyle(Color.lime)
         }
         Text("Vehicles move between reported positions. Timing and turns are estimates. Last known means the latest refresh failed.")
         Text("Privacy").font(.headline)
-        Text("GPS runs in the foreground. Transit searches send visible map bounds, nearby coordinates or journey endpoints to transport.rest in Berlin or Transitous elsewhere in Europe. Apple handles maps, city lookups at the map center, place searches, driving and walking routes. Weather uses an approximate location. Routivio stores no location history.")
+        Text("GPS runs in the foreground. Transit searches send visible map bounds, nearby coordinates or journey endpoints to transport.rest in Berlin or Transitous in other regions. Apple handles maps, city lookups at the map center, place searches, driving and walking routes. Weather uses an approximate location. Routivio stores no location history.")
         Text("In Berlin, Routivio uses BVG vehicle positions first. Live VBB indicates the backup feed for the same map area.")
         Text("Outside Berlin, positions are estimated along routes using timetables and available delay updates. Coverage varies by operator. Times use your device time zone.")
         Link("Transitous data sources", destination:URL(string:"https://transitous.org/sources/")!).row()
