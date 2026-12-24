@@ -5,7 +5,8 @@
   "scripts": {
     "bundle": "node scripts/bundle-assets.mjs",
     "dev": "npm run bundle && wrangler dev",
-    "deploy": "npm run bundle && wrangler deploy"
+    "deploy": "npm run bundle && wrangler deploy",
+    "test": "node scripts/check-landing.mjs && node scripts/check-consists.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.177.0"

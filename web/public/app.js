@@ -57,6 +57,7 @@
   }
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
   window.__routivioMap = map; // for debugging / checks
+  const consists = window.RoutivioConsists ? window.RoutivioConsists.create(map, () => city) : null;
 
   function boundsParam() {
     const b = map.getBounds();
@@ -141,7 +142,8 @@
     el.setAttribute("aria-label", productLabel(v) + " " + v.line + (v.direction ? " to " + v.direction : ""));
     if (v.color && /^#[0-9a-f]{3,8}$/i.test(v.color)) {
       el.style.background = v.color;
-      if (v.textColor) el.style.color = v.textColor;
+      el.style.setProperty("--veh-bg", v.color);
+      if (v.textColor) { el.style.color = v.textColor; el.style.setProperty("--veh-fg", v.textColor); }
     }
     el.addEventListener("click", (e) => { e.stopPropagation(); openDetail(v.id); });
     const marker = new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([v.lon, v.lat]).addTo(map);
@@ -166,10 +168,13 @@
         m.to = to;
         m.t0 = now;
         m.dur = reduceMotion ? 0 : POLL_MS * 0.9;
-        if (m.data.line !== v.line) m.el.textContent = v.line;
-        if (m.data.mode !== v.mode) m.el.className = "veh " + v.mode + (m.el.classList.contains("sel") ? " sel" : "");
+        // Keep the route shape if a later update arrives without one.
+        if (!v.path && m.data.path) v.path = m.data.path;
+        if (m.data.line !== v.line) (m.el.querySelector(".ln") || m.el).textContent = v.line;
+        if (m.data.mode !== v.mode) m.el.className = "veh " + v.mode + (m.el.classList.contains("sel") ? " sel" : "") + (m.el.classList.contains("consist") ? " consist" : "");
         m.data = v;
         if (m.dur === 0) m.marker.setLngLat(to);
+        if (consists) consists.draw(m);
       }
     }
     for (const [id, m] of markers) {
@@ -179,6 +184,7 @@
     const ferryControl = document.querySelector('[data-mode="ferry"]');
     if (ferryControl) ferryControl.hidden = !list.some(v => v.mode === "ferry");
     applyFilters();
+    if (consists) consists.refreshAll(markers);
     if (!animating) { animating = true; requestAnimationFrame(tick); }
   }
 
@@ -189,6 +195,7 @@
       const f = Math.min(1, (t - m.t0) / m.dur);
       const e = f; // linear between reported positions
       m.marker.setLngLat([m.from[0] + (m.to[0] - m.from[0]) * e, m.from[1] + (m.to[1] - m.from[1]) * e]);
+      if (consists) consists.draw(m);
       if (f >= 1) m.dur = 0; else active = true;
     }
     if (active) requestAnimationFrame(tick); else animating = false;
@@ -267,10 +274,16 @@
     if (enabled.has(mode)) enabled.delete(mode); else enabled.add(mode);
     b.setAttribute("aria-pressed", String(enabled.has(mode)));
     const shown = applyFilters();
+    if (consists) consists.refreshAll(markers);
     if (window.__routivioLast) countEl.textContent = shown + " of " + markers.size + " vehicles shown";
   }));
 
   let moveTimer = null;
+  // Car layout is in screen pixels, so zoom, rotate and filter changes redraw consists.
+  if (consists) {
+    map.on("zoom", () => consists.schedule(markers));
+    map.on("rotate", () => consists.schedule(markers));
+  }
   map.on("moveend", () => { clearTimeout(moveTimer); moveTimer = setTimeout(refresh, 400); });
   map.on("click", closeDetail);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); else clearTimeout(timer); });

@@ -78,10 +78,15 @@ function berlinVehicles(data) {
     const lat = m.location?.latitude, lon = m.location?.longitude;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
     const line = m.line || {};
-    const next = (m.nextStopovers || []).find((s) => s.stop?.name);
+    const ahead = (m.nextStopovers || []).filter((s) => s.stop?.name);
+    // The first radar stopover can be the stop the trip started from (no arrival).
+    // The destination is the last one; it lies ahead in the direction of travel.
+    const next = ahead.find((s) => s.arrival != null) || ahead[0];
+    const dest = ahead.length > 1 ? ahead[ahead.length - 1] : null;
     const delay = next ? (next.departureDelay ?? next.arrivalDelay) : null;
     out.push({
       id: m.tripId || `${line.name}@${lat},${lon}`,
+      tripId: m.tripId || null,
       lat, lon,
       line: line.name || line.productName || "?",
       mode: MODE[line.product] || "other",
@@ -90,10 +95,62 @@ function berlinVehicles(data) {
       color: line.color?.bg || null,
       textColor: line.color?.fg || null,
       nextStop: next?.stop?.name || null,
+      nextLat: Number.isFinite(next?.stop?.location?.latitude) ? next.stop.location.latitude : null,
+      nextLon: Number.isFinite(next?.stop?.location?.longitude) ? next.stop.location.longitude : null,
+      destLat: Number.isFinite(dest?.stop?.location?.latitude) ? dest.stop.location.latitude : null,
+      destLon: Number.isFinite(dest?.stop?.location?.longitude) ? dest.stop.location.longitude : null,
       delay: Number.isFinite(delay) ? delay : null,
     });
   }
   return out;
+}
+
+// Route shapes for Berlin rail vehicles, from the same /trips endpoint the iOS app
+// uses to hydrate movement paths. Radar itself only returns positions. Shapes are
+// cached per trip, thinned to ~4 m spacing and rounded to ~1 m.
+const tripShapes = new Map(); // tripId -> [[lon, lat], ...]
+const TRIP_BASE = { bvg: "https://v6.bvg.transport.rest/trips/", vbb: "https://v6.vbb.transport.rest/trips/" };
+
+function shapePoints(polyline) {
+  const pts = [];
+  for (const f of polyline?.features || []) {
+    if (f.geometry?.type !== "Point") continue;
+    const [lon, lat] = f.geometry.coordinates || [];
+    if (Number.isFinite(lat) && Number.isFinite(lon)) pts.push([lon, lat]);
+  }
+  const out = [];
+  const kx = 111320 * Math.cos(((pts[0]?.[1] ?? 52.5) * Math.PI) / 180);
+  for (const p of pts) {
+    const last = out[out.length - 1];
+    if (last && Math.hypot((p[0] - last[0]) * kx, (p[1] - last[1]) * 110540) < 4) continue;
+    out.push(p);
+  }
+  const end = pts[pts.length - 1];
+  if (end && out[out.length - 1] !== end) out.push(end);
+  return out.map(([lon, lat]) => [Math.round(lon * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5]);
+}
+
+async function attachShapes(result) {
+  const rail = result.vehicles.filter((v) => v.tripId && v.mode !== "bus" && v.mode !== "ferry");
+  const missing = [...new Set(rail.map((v) => v.tripId))].filter((id) => !tripShapes.has(id));
+  const base = TRIP_BASE[result.source] || TRIP_BASE.bvg;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < missing.length && cursor < 48) {
+      const id = missing[cursor++];
+      try {
+        const trip = await getJSON(base + encodeURIComponent(id) + "?polyline=true&stopovers=false", 4000);
+        const pts = shapePoints(trip.trip?.polyline ?? trip.polyline);
+        if (pts.length >= 2) tripShapes.set(id, pts);
+      } catch {}
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(8, missing.length) }, worker));
+  if (tripShapes.size > 3000) tripShapes.clear();
+  for (const v of rail) {
+    const pts = tripShapes.get(v.tripId);
+    if (pts) v.path = pts;
+  }
 }
 
 // Google encoded polyline decoder (precision 5), as in EuropeTransit.swift shape().
@@ -180,6 +237,7 @@ export function motisVehicles(segments, nowMs) {
       lat: Math.round(p[0] * 1e6) / 1e6,
       lon: Math.round(p[1] * 1e6) / 1e6,
       heading: h,
+      path: t.pts.length > 1 ? t.pts.map(([lat, lon]) => [Math.round(lon * 1e5) / 1e5, Math.round(lat * 1e5) / 1e5]) : undefined,
       line: t.trip.displayName || "?",
       mode: t.mode,
       product: t.s.mode,
@@ -207,13 +265,15 @@ async function berlin(box) {
         const age = Date.now() / 1000 - updated;
         if (age > 300 || age < -60) throw new Error("stale realtime data");
       }
-      return {
+      const result = {
         ok: true, city: "berlin", source, estimated: false,
         label: source === "bvg" ? "Live BVG" : "Live VBB",
         updatedAt: Number.isFinite(updated) ? new Date(updated * 1000).toISOString() : null,
         vehicles: berlinVehicles(data),
         failover: errors.length ? errors : undefined,
       };
+      await attachShapes(result);
+      return result;
     } catch (e) {
       errors.push(`${source}: ${e.name === "TimeoutError" ? "timeout" : e.message}`);
     }
