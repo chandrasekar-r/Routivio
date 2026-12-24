@@ -104,3 +104,179 @@ struct Drive {
         return (position,initialAngle + turn*u*u*(3-2*u),speed)
     }
 }
+
+// Multi-car consists are drawn car by car, each at its own arc distance behind
+// the lead car, so a train or tram bends with the track instead of staying rigid.
+
+// Real rolling-stock dimensions in metres. Sources are noted per entry; where a
+// city or mode has no verified spec, a clearly named generic default is used.
+struct RollingStock {
+    enum Joint { case coupling, articulation }
+
+    var name: String
+    // Length of one car (or articulated section) and body width, in metres.
+    var carLength: Double
+    var width: Double
+    // Visual gap between coupled cars, or the short bellows between tram sections.
+    var gap: Double
+    var cars: Int
+    var joint: Joint
+    // Per-section lengths, lead first. Empty means every car has `carLength`.
+    var sections: [Double] = []
+
+    static func stock(for product: TransitProduct, line: String, berlin: Bool) -> RollingStock? {
+        switch product {
+        case .bus, .ferry, .unknown: return nil
+        case .tram:
+            guard berlin else { return .genericTram }
+            // Bombardier Flexity Berlin, strassenbahn-online.de "Technische Daten:
+            // Bombardier - FLEXITY Berlin": 5-part F6E/F6Z length (car body) 30,800 mm,
+            // 7-part F8E/F8Z 40,000 mm, width 2,400 mm. MetroTram lines (M1-M17) mostly
+            // run the 7-part cars; other lines the 5-part cars. Section lengths are not
+            // published there, so the body is split into equal sections.
+            let metro = line.uppercased().hasPrefix("M")
+            let n = metro ? 7 : 5
+            let total = metro ? 40.0 : 30.8
+            return RollingStock(name: metro ? "Flexity Berlin 7-part" : "Flexity Berlin 5-part",
+                                carLength: total/Double(n), width: 2.4, gap: 0.5, cars: n, joint: .articulation,
+                                sections: Array(repeating: total/Double(n), count: n))
+        case .subway:
+            guard berlin else { return .genericMetro }
+            // Small profile (Kleinprofil, U1-U4): BVG Class HK, Wikipedia "BVG Class HK":
+            // width 2.3 m, car length 12.63 m (13.165 m end cars), 4 cars per set.
+            // Large profile (Grossprofil, U5-U9): BVG Class H, Wikipedia "BVG Class H":
+            // width 2.65 m, car length 16.45 m (16.47 m end cars), 6 cars per set.
+            // Two sets are commonly coupled, so small-profile trains are drawn with 8 cars.
+            let digits = line.uppercased().drop { $0 != "U" }.dropFirst().prefix { $0.isNumber }
+            if ["1", "2", "3", "4"].contains(String(digits)) {
+                return RollingStock(name: "U-Bahn Kleinprofil (HK)", carLength: 12.63, width: 2.3, gap: 0.6,
+                                    cars: 8, joint: .coupling)
+            }
+            return RollingStock(name: "U-Bahn Grossprofil (H)", carLength: 16.46, width: 2.65, gap: 0.6,
+                                cars: 6, joint: .coupling)
+        case .suburban:
+            guard berlin else { return .genericSuburban }
+            // Berlin S-Bahn DB Class 481/482, Wikipedia "DBAG Class 481": quarter train
+            // (2 cars) 36.8 m, width 3,000 mm (outer frame); two half-trains form an
+            // 8-car Vollzug. Class 483/484: 2-car unit 36.8 m, 4-car unit 73.6 m.
+            return RollingStock(name: "S-Bahn BR 481/483/484", carLength: 18.4, width: 3.0, gap: 0.8,
+                                cars: 8, joint: .coupling)
+        case .regional, .express:
+            guard berlin else { return .genericRegional }
+            // Regional double-deck coaches: Bombardier double-deck coach, CFL fleet data
+            // "Doppelstockwagen": overall length 26.80 m, width 2.784 m.
+            return RollingStock(name: "Regional double-deck coach", carLength: 26.8, width: 2.784, gap: 0.9,
+                                cars: 5, joint: .coupling)
+        }
+    }
+
+    // Generic defaults for Transitous cities without a verified spec. These are
+    // placeholders named as such, not measurements of any specific fleet.
+    static let genericTram = RollingStock(name: "Generic tram (default)", carLength: 6.6, width: 2.4, gap: 0.5,
+                                          cars: 5, joint: .articulation, sections: Array(repeating: 6.6, count: 5))
+    static let genericMetro = RollingStock(name: "Generic metro (default)", carLength: 16.0, width: 2.65, gap: 0.6,
+                                           cars: 6, joint: .coupling)
+    static let genericSuburban = RollingStock(name: "Generic suburban train (default)", carLength: 20.0, width: 3.0,
+                                              gap: 0.8, cars: 6, joint: .coupling)
+    static let genericRegional = RollingStock(name: "Generic regional train (default)", carLength: 26.4, width: 2.8,
+                                              gap: 0.9, cars: 5, joint: .coupling)
+
+    func length(of car: Int) -> Double {
+        sections.indices.contains(car) ? sections[car] : carLength
+    }
+
+    // Distance from the centre of the lead car to the centre of car k, metres.
+    func offset(of car: Int) -> Double {
+        guard car > 0 else { return 0 }
+        var d = 0.0
+        for k in 1...car { d += (length(of: k-1) + length(of: k))/2 + gap }
+        return d
+    }
+
+    var totalLength: Double {
+        (0..<cars).reduce(0) { $0 + length(of: $1) } + Double(cars-1)*gap
+    }
+}
+
+struct CarPose {
+    var point: MKMapPoint
+    var angle: Double
+    // True when the car's arc distance fell before the start of the known route
+    // and was clamped to the route start.
+    var clamped = false
+}
+
+enum Consist {
+    static func cars(for product: TransitProduct) -> Int {
+        RollingStock.stock(for: product, line: "", berlin: false)?.cars ?? 1
+    }
+
+    // Minimum drawn car length in screen points. Below it the whole consist is
+    // enlarged uniformly, so proportions between modes stay true.
+    static let minimumCarPoints = 16.0
+    // Minimum drawn body width, so narrow cars stay legible at city zooms.
+    static let minimumWidthPoints = 5.5
+
+    // One factor for length and width, so real proportions and gaps are kept.
+    static func magnification(carPoints: Double, widthPoints: Double) -> Double {
+        max(1, minimumCarPoints/max(carPoints, 0.01), minimumWidthPoints/max(widthPoints, 0.01))
+    }
+
+    // Pose of every car, lead first. `offsets` are distances behind the lead in
+    // map points. With a route, each car is sampled on the polyline and clamped
+    // at its ends; without one (radar fix only) cars line up behind the heading.
+    static func poses(lead: MKMapPoint, heading: Double, street: Street?, forward: Double,
+                      offsets: [Double]) -> [CarPose] {
+        var result = [CarPose(point: lead, angle: heading)]
+        guard offsets.count > 1 else { return result }
+        let length = street?.chain.last ?? 0
+        if let street, street.nodes.count > 1, length > 0, let s = street.match(lead) {
+            let sign = forward < 0 ? -1.0 : 1.0
+            // Keep the rendered lead where it is drawn (it may be eased off the
+            // line) and carry the same offset to the trailing cars.
+            let anchor = street.point(s)
+            let dx = lead.x - anchor.x, dy = lead.y - anchor.y
+            for k in 1..<offsets.count {
+                let spacing = offsets[k] - offsets[k-1]
+                let raw = s - sign*offsets[k]
+                let at = min(length, max(0, raw))
+                let p = street.point(at)
+                let back = street.point(at - sign*spacing*0.4)
+                let front = street.point(at + sign*spacing*0.4)
+                var angle = heading
+                if hypot(front.x - back.x, front.y - back.y) > 1e-6 {
+                    angle = atan2(front.x - back.x, back.y - front.y)
+                }
+                result.append(CarPose(point: MKMapPoint(x: p.x + dx, y: p.y + dy), angle: angle, clamped: raw != at))
+            }
+        } else {
+            for k in 1..<offsets.count {
+                let d = offsets[k]
+                result.append(CarPose(point: MKMapPoint(x: lead.x - sin(heading)*d, y: lead.y + cos(heading)*d),
+                                      angle: heading))
+            }
+        }
+        return result
+    }
+
+    // +1 when travel follows increasing arc distance, -1 otherwise.
+    static func forward(on street: Street, at p: MKMapPoint, heading: Double) -> Double {
+        guard let s = street.match(p) else { return 1 }
+        let reach = max(1, (street.chain.last ?? 0) * 0.001)
+        let a = street.point(s - reach), b = street.point(s + reach)
+        guard hypot(b.x - a.x, b.y - a.y) > 1e-9 else { return 1 }
+        let tangent = atan2(b.x - a.x, a.y - b.y)
+        return cos(heading - tangent) >= 0 ? 1 : -1
+    }
+
+    // Track tangent at arc position s, pointing towards the destination when known.
+    static func tangent(_ street: Street, at s: Double, towards destination: Coordinate?) -> Double? {
+        let a = street.point(s-55), b = street.point(s+55)
+        guard hypot(b.x-a.x, b.y-a.y) > 1e-6 else { return nil }
+        var sign = 1.0
+        if let destination, let d = street.match(MKMapPoint(destination.clCoordinate)), abs(d-s) > 1 {
+            sign = d > s ? 1 : -1
+        }
+        return atan2(sign*(b.x-a.x), sign*(a.y-b.y))
+    }
+}

@@ -374,9 +374,32 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         for id in drawOrder {
             guard let motor = motors[id] else { continue }
             let pixel = map.convert(motor.location.coordinate,toPointTo:map)
-            motor.isHidden = !map.bounds.contains(pixel)
+            // Consists trail behind the lead car, so keep drawing them a little past the edge.
+            let margin: CGFloat = motor.carCount > 1 ? 160 : 0
+            motor.isHidden = !map.bounds.insetBy(dx:-margin,dy:-margin).contains(pixel)
             if !motor.isHidden {
-                motor.place(pixel,camera:camera,selected:labelPriority == id)
+                if motor.carCount > 1, let stock = motor.stock, motor.headingKnown {
+                    let street = motor.consistStreet
+                    let forward = street.map { Consist.forward(on: $0, at: motor.location, heading: motor.heading) } ?? 1
+                    // True to scale: metres to screen points through the local map scale.
+                    let near = map.convert(CGPoint(x:pixel.x+50,y:pixel.y),toCoordinateFrom:map)
+                    let mapPointsPerScreenPoint = MKMapPoint(motor.location.coordinate).distance(to:MKMapPoint(near))/50
+                    let mapPointsPerMetre = MKMapPointsPerMeterAtLatitude(motor.location.coordinate.latitude)
+                    let screenPointsPerMetre = mapPointsPerMetre/max(mapPointsPerScreenPoint, 1e-9)
+                    let magnify = Consist.magnification(carPoints: stock.carLength*screenPointsPerMetre,
+                                                        widthPoints: stock.width*screenPointsPerMetre)
+                    let unit = screenPointsPerMetre*magnify/Double(Motor.pointsPerMetre)
+                    let offsetsMetres = (0..<stock.cars).map { stock.offset(of: $0)*mapPointsPerMetre*magnify }
+                    let cars = Consist.poses(lead: motor.location, heading: motor.heading, street: street,
+                                             forward: forward, offsets: offsetsMetres)
+                    let offsets = cars.map { car -> CGPoint in
+                        let p = map.convert(car.point.coordinate,toPointTo:map)
+                        return CGPoint(x:p.x-pixel.x,y:p.y-pixel.y)
+                    }
+                    motor.place(pixel,camera:camera,selected:labelPriority == id,cars:cars,offsets:offsets,unitScale:unit)
+                } else {
+                    motor.place(pixel,camera:camera,selected:labelPriority == id)
+                }
                 let label = motor.badge.frame.offsetBy(dx:motor.frame.minX,dy:motor.frame.minY)
                 // Extra clearance before restoring a label prevents flicker.
                 let gap: CGFloat = motor.badge.isHidden ? 6 : 2
