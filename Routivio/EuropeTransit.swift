@@ -259,12 +259,14 @@ extension TransitService {
     func europeanDepartures(_ id: String) async throws -> [Departure] {
         let board: Board = try await motis("stoptimes",["stopId":id,"n":"25"])
         return board.stopTimes.compactMap { e in
-            guard e.cancelled != true, e.tripCancelled != true, let date = e.place.departure else { return nil }
+            let cancelled = e.cancelled == true || e.tripCancelled == true || e.place.cancelled == true
+            guard let date = e.place.departure ?? e.place.scheduledDeparture else { return nil }
             let live = e.realTime == true
             return Departure(id:e.tripId+date.description,tripID:"eu:"+e.tripId,
                              line:line(e.mode,e.displayName,e.agencyName,e.routeColor),direction:e.headsign ?? "",
-                             when:live ? date : nil,plannedWhen:e.place.scheduledDeparture ?? date,
-                             delay:live ? delay(date,e.place.scheduledDeparture) : nil,platform:e.place.track)
+                             when:live && !cancelled ? e.place.departure : nil,plannedWhen:e.place.scheduledDeparture ?? date,
+                             delay:live ? delay(date,e.place.scheduledDeparture) : nil,platform:e.place.track,
+                             isCancelled:cancelled)
         }
     }
 

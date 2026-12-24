@@ -288,16 +288,52 @@ public final class MainActivity extends Activity implements LocationListener {
         });
     }
     void showVehicle(Transit.Ride r){
-        new AlertDialog.Builder(this).setTitle(r.line+" · "+Transit.MODES[r.mode]).setMessage(r.detail+"\n"+source)
+        String base = r.detail + "\n" + source;
+        String notes = r.service.display(true);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(r.line+" · "+Transit.MODES[r.mode])
+                .setMessage(notes.isEmpty() ? base : base + "\n\n" + notes)
                 .setPositiveButton("Follow",(d,i)->{map.follow(r);loadShape(r);})
                 .setNeutralButton("Only this line",(d,i)->{map.lineFilter=r.line;map.invalidate();})
                 .setNegativeButton("Close",null).show();
+        if (!r.id.startsWith(Transit.BVG) && !r.id.startsWith(Transit.VBB)) return;
+        work.execute(() -> {
+            try {
+                org.json.JSONObject trip = Transit.tripService(r);
+                if (trip == null) return;
+                Transit.ServiceInfo info = new Transit.ServiceInfo();
+                info.include(trip);
+                if (info.occupancy == null) info.occupancy = r.service.occupancy;
+                info.notices.addAll(r.service.notices);
+                boolean cancelled = trip.optBoolean("cancelled");
+                String detail = info.display(!cancelled);
+                ui.post(() -> {
+                    if (!dialog.isShowing()) return;
+                    dialog.setMessage(base + (cancelled ? "\nTrip cancelled" : "")
+                            + (detail.isEmpty() ? "" : "\n\n" + detail));
+                    if (cancelled) dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+                });
+            } catch (Exception ignored) {
+                // Keep the radar details visible when trip data is unavailable.
+            }
+        });
     }
     private void lines(){
-        SortedSet<String> names=new TreeSet<>();
-        for(Transit.Ride r:map.current())names.add(r.line);
-        List<String> options=new ArrayList<>(names);options.add(0,"All lines");
-        choose("Visible lines",options,i->{map.lineFilter=i==0?null:options.get(i);map.followId=null;map.invalidate();});
+        Map<String, Set<String>> noticesByLine = new TreeMap<>();
+        for (Transit.Ride ride : map.current()) {
+            noticesByLine.computeIfAbsent(ride.line, key -> new LinkedHashSet<>()).addAll(ride.service.notices);
+        }
+        List<String> names = new ArrayList<>(noticesByLine.keySet());
+        List<String> labels = new ArrayList<>();
+        labels.add("All lines");
+        for (String name : names) {
+            Set<String> notices = noticesByLine.get(name);
+            labels.add(notices.isEmpty() ? name : name + "\n" + String.join("\n", notices));
+        }
+        choose("Visible lines", labels, i -> {
+            map.lineFilter = i == 0 ? null : names.get(i - 1);
+            map.followId = null;
+            map.invalidate();
+        });
     }
     private void modes(){
         boolean[] state=new boolean[Transit.MODES.length];

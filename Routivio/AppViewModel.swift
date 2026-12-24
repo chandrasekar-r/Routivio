@@ -409,7 +409,7 @@ final class AppViewModel: ObservableObject {
                 guard let self, !Task.isCancelled else { return }
                 guard self.mapVehicles.contains(where: { $0.id == vehicle.id }) else { continue }
                 do {
-                    let trip = try await self.transitService.trip(id: vehicle.id)
+                    let trip = try await self.transitService.trip(id: vehicle.id, includeRemarks: false)
                     try Task.checkCancellation()
                     guard trip.path.count >= 2 else { continue }
                     resolvedPaths[vehicle.id] = trip.path

@@ -67,24 +67,41 @@ final class Boards {
     static List<String> departures(Stop stop) throws Exception {
         if(stop.mapped!=null)return Collections.emptyList();
         String id=Uri.encode(stop.id);
-        String url=stop.berlin?Transit.VBB+"stops/"+id+"/departures?duration=60&results=25&remarks=false&language=en":
+        String url=stop.berlin?Transit.VBB+"stops/"+id+"/departures?duration=60&results=25&remarks=true&language=en":
                 Transit.EU+"stoptimes?n=25&stopId="+id;
         JSONArray list=((JSONObject)Transit.fetch(url)).getJSONArray(stop.berlin?"departures":"stopTimes");
         List<String> rows=new ArrayList<>();
         for(int i=0;i<list.length();i++){
             JSONObject e=list.getJSONObject(i);
-            if(e.optBoolean("cancelled") || e.optBoolean("tripCancelled"))continue;
-            if(stop.berlin) {
-                String at=e.isNull("when")?e.optString("plannedWhen"):e.optString("when");
-                rows.add(time(at)+"   "+e.getJSONObject("line").optString("name")+"   "+e.optString("direction",""));
-            } else {
-                JSONObject place=e.getJSONObject("place");
-                if(place.isNull("departure"))continue;
-                rows.add(time(place.getString("departure"))+"   "+e.optString("displayName")+"   "+e.optString("headsign",""));
-            }
+            rows.add(departureRow(e, stop.berlin));
         }
         return rows;
     }
+    static String departureRow(JSONObject event, boolean berlin) throws JSONException {
+        JSONObject place = berlin ? event : event.getJSONObject("place");
+        boolean cancelled = event.optBoolean("cancelled") || event.optBoolean("tripCancelled")
+                || place.optBoolean("cancelled");
+        String live = Transit.value(place, berlin ? "when" : "departure");
+        String planned = Transit.value(place, berlin ? "plannedWhen" : "scheduledDeparture");
+        String at = (cancelled || live.isEmpty()) && !planned.isEmpty() ? planned : live;
+        String line = berlin ? event.getJSONObject("line").optString("name") : event.optString("displayName");
+        String direction = event.optString(berlin ? "direction" : "headsign");
+        StringBuilder row = new StringBuilder(time(at)).append("   ").append(line).append("   ").append(direction);
+        if (cancelled) row.append("\nCancelled");
+        String platform = Transit.value(place, berlin ? "platform" : "track");
+        String plannedPlatform = Transit.value(place, "plannedPlatform");
+        if (!platform.isEmpty() && !plannedPlatform.isEmpty() && !platform.equals(plannedPlatform)) {
+            row.append("\nPlatform changed from ").append(plannedPlatform).append(" to ").append(platform);
+        } else if (!platform.isEmpty() || !plannedPlatform.isEmpty()) {
+            row.append("\nPlatform ").append(platform.isEmpty() ? plannedPlatform : platform);
+        }
+        Transit.ServiceInfo info = new Transit.ServiceInfo();
+        info.include(event);
+        String notes = info.display(!cancelled);
+        if (!notes.isEmpty()) row.append("\n").append(notes);
+        return row.toString();
+    }
+
     static List<Journey> routes(Geo from,Geo to) throws Exception {
         boolean berlin=from.berlin() && to.berlin();
         String url=berlin?Transit.VBB+"journeys?from.latitude="+from.lat()+"&from.longitude="+from.lon()+

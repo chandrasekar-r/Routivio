@@ -1,5 +1,38 @@
 import Foundation
 
+private struct Remark: Decodable {
+    let type, code, summary, text: String?
+
+    var occupancy: ServiceInformation.Occupancy? {
+        switch code {
+        case "text.occup.loc.max.11": return .low
+        case "text.occup.loc.max.12": return .medium
+        case "text.occup.loc.max.13": return .high
+        default: return nil
+        }
+    }
+
+    var notice: String? {
+        guard occupancy == nil, !["OPERATOR", "text.occup."].contains(where: { code?.hasPrefix($0) == true }),
+              !["local-fare-zone", "foreign-id", "stop-dhid", "stop-website", "transit-authority"].contains(type ?? "")
+        else { return nil }
+        let title = summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let body = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let message = body.isEmpty ? title : body
+        return message.isEmpty ? nil : message
+    }
+}
+
+private func serviceInformation(_ occupancy: String?, _ remarks: [Remark]?) -> ServiceInformation {
+    var seen = Set<String>()
+    let notices = (remarks ?? []).compactMap(\.notice).filter { seen.insert($0).inserted }
+    return ServiceInformation(
+        occupancy: occupancy.flatMap { ServiceInformation.Occupancy(rawValue: $0.lowercased()) }
+            ?? (remarks ?? []).compactMap(\.occupancy).first,
+        notices: notices
+    )
+}
+
 struct RadarResponseDTO: Decodable {
     let movements: [MovementDTO]
     let realtimeDataUpdatedAt: Int?
@@ -22,6 +55,8 @@ struct RadarResponseDTO: Decodable {
 }
 
 struct MovementDTO: Decodable {
+    private let occupancy: String?
+    private let remarks: [Remark]?
     let direction: String?
     let tripId: String
     let line: LineDTO
@@ -37,7 +72,8 @@ struct MovementDTO: Decodable {
             direction: direction ?? "Direction unavailable",
             coordinate: location.coordinate(),
             nextStopovers: (nextStopovers ?? []).compactMap { $0.model() },
-            movementPath: polyline?.coordinates() ?? []
+            movementPath: polyline?.coordinates() ?? [],
+            service: serviceInformation(occupancy, remarks)
         )
     }
 }
@@ -101,6 +137,10 @@ struct StopDTO: Decodable {
 }
 
 struct StopoverDTO: Decodable {
+    private let occupancy: String?
+    private let remarks: [Remark]?
+    let cancelled: Bool?
+    let plannedArrivalPlatform, plannedDeparturePlatform: String?
     let stop: StopDTO?
     let arrival: String?
     let plannedArrival: String?
@@ -124,7 +164,10 @@ struct StopoverDTO: Decodable {
             plannedDeparture: DateParser.date(plannedDeparture),
             arrivalDelay: arrivalDelay,
             departureDelay: departureDelay,
-            platform: arrivalPlatform ?? departurePlatform
+            platform: departurePlatform ?? arrivalPlatform,
+            service: serviceInformation(occupancy, remarks),
+            isCancelled: cancelled == true,
+            plannedPlatform: plannedDeparturePlatform ?? plannedArrivalPlatform
         )
     }
 }
@@ -134,6 +177,10 @@ struct DeparturesResponseDTO: Decodable {
 }
 
 struct DepartureDTO: Decodable {
+    private let occupancy: String?
+    private let remarks: [Remark]?
+    let cancelled: Bool?
+    let plannedPlatform: String?
     let tripId: String
     let line: LineDTO
     let direction: String?
@@ -151,7 +198,10 @@ struct DepartureDTO: Decodable {
             when: DateParser.date(when),
             plannedWhen: DateParser.date(plannedWhen),
             delay: delay,
-            platform: platform
+            platform: platform,
+            service: serviceInformation(occupancy, remarks),
+            isCancelled: cancelled == true,
+            plannedPlatform: plannedPlatform
         )
     }
 }
@@ -161,6 +211,9 @@ struct TripResponseDTO: Decodable {
 }
 
 struct TripDTO: Decodable {
+    private let occupancy: String?
+    private let remarks: [Remark]?
+    let cancelled: Bool?
     let id: String
     let line: LineDTO
     let direction: String?
@@ -175,7 +228,9 @@ struct TripDTO: Decodable {
             direction: direction ?? "Direction unavailable",
             stopovers: (stopovers ?? []).compactMap { $0.model() },
             path: polyline?.coordinates() ?? [],
-            currentLocation: currentLocation?.coordinate()
+            currentLocation: currentLocation?.coordinate(),
+            service: serviceInformation(occupancy, remarks),
+            isCancelled: cancelled == true
         )
     }
 }

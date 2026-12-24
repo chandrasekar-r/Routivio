@@ -105,6 +105,9 @@ struct Station: View {
                     VStack(alignment:.leading) {
                         Text(line.product.title).bold()
                         if let name = line.operatorName { caption(name) }
+                        let notices = Set(feed.displayedVehicles.filter { $0.line.id == line.id }.flatMap { $0.service.notices }
+                                          + feed.departures.filter { $0.line.id == line.id }.flatMap { $0.service.notices })
+                        ForEach(notices.sorted(), id: \.self) { caption($0) }
                     }
                     Spacer()
                     Text("\(feed.vehicleCount(for:line))").monospacedDigit()
@@ -174,23 +177,34 @@ struct Station: View {
         } else if feed.isLoadingDepartures { ProgressView() }
         else if feed.departures.isEmpty { Text("No departures in the next hour.") }
         ForEach(feed.selectedStop?.mappedLines == nil ? feed.departures : []) { d in
-            Button { feed.openVehicle(id:d.tripID) } label: {
+            let content = VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Ticket(line:d.line)
                     VStack(alignment:.leading) {
                         Text(d.direction).bold()
-                        if let track = d.platform { caption("Platform " + track) }
+                        if d.platformChanged, let track = d.platform, let planned = d.plannedPlatform {
+                            Text("Platform changed from \(planned) to \(track)").font(.caption).foregroundStyle(.orange)
+                        } else if let track = d.platform ?? d.plannedPlatform {
+                            caption("Platform " + track)
+                        }
                     }
                     Spacer()
                     VStack(alignment:.trailing) {
-                        if let date = d.when ?? d.plannedWhen {
-                            Text(date,style:.time).monospacedDigit()
-                            Text(date,style:.relative).font(.caption).foregroundStyle(.secondary)
+                        if let date = d.isCancelled ? (d.plannedWhen ?? d.when) : (d.when ?? d.plannedWhen) {
+                            Text(date,style:.time).monospacedDigit().strikethrough(d.isCancelled)
+                            if !d.isCancelled { Text(date,style:.relative).font(.caption).foregroundStyle(.secondary) }
                         }
-                        Timing(seconds:d.delay)
+                        if d.isCancelled {
+                            Label("Cancelled", systemImage: "xmark.circle").font(.caption.bold()).foregroundStyle(.orange)
+                        } else {
+                            Timing(seconds:d.delay)
+                        }
                     }
-                }.row()
-            }
+                }
+                ServiceNotes(info: d.service, showOccupancy: !d.isCancelled)
+            }.row()
+            if d.isCancelled { content }
+            else { Button { feed.openVehicle(id:d.tripID) } label: { content } }
         }
     }
 }
@@ -199,5 +213,20 @@ extension View {
     func row() -> some View {
         multilineTextAlignment(.leading).padding(14).frame(maxWidth:.infinity,alignment:.leading)
             .background(Color.deck,in:.rect(cornerRadius:18)).contentShape(Rectangle())
+    }
+}
+
+struct ServiceNotes: View {
+    let info: ServiceInformation
+    var showOccupancy = true
+
+    var body: some View {
+        if showOccupancy, let occupancy = info.occupancy {
+            Label(occupancy.label, systemImage: "person.2")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        ForEach(info.notices, id: \.self) { notice in
+            Label(notice, systemImage: "info.circle").font(.caption)
+        }
     }
 }

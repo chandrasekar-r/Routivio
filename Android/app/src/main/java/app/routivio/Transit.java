@@ -14,12 +14,59 @@ final class Transit {
     static final String BVG="https://v6.bvg.transport.rest/";
     static final String VBB="https://v6.vbb.transport.rest/";
     static final String[] MODES={"Bus","Tram","Metro","Rail","Ferry"};
+    static final class ServiceInfo {
+        String occupancy;
+        final Set<String> notices = new LinkedHashSet<>();
+
+        void include(JSONObject data) {
+            String reported = data.optString("occupancy", "").toLowerCase(Locale.ROOT);
+            if (occupancy == null && (reported.equals("low") || reported.equals("medium") || reported.equals("high"))) {
+                occupancy = reported;
+            }
+            JSONArray remarks = data.optJSONArray("remarks");
+            if (remarks == null) return;
+            for (int i = 0; i < remarks.length(); i++) {
+                JSONObject remark = remarks.optJSONObject(i);
+                if (remark == null) continue;
+                String code = remark.optString("code", "");
+                if (code.startsWith("text.occup.")) {
+                    if (occupancy == null) {
+                        switch (code) {
+                            case "text.occup.loc.max.11": occupancy = "low"; break;
+                            case "text.occup.loc.max.12": occupancy = "medium"; break;
+                            case "text.occup.loc.max.13": occupancy = "high"; break;
+                        }
+                    }
+                    continue;
+                }
+                if (code.startsWith("OPERATOR") || Arrays.asList("local-fare-zone", "foreign-id",
+                        "stop-dhid", "stop-website", "transit-authority").contains(remark.optString("type"))) continue;
+                String body = value(remark, "text");
+                if (body.isEmpty()) body = value(remark, "summary");
+                if (!body.isEmpty()) notices.add(body);
+            }
+        }
+
+        String display(boolean showOccupancy) {
+            List<String> rows = new ArrayList<>();
+            if (showOccupancy && occupancy != null) rows.add(
+                    occupancy.substring(0, 1).toUpperCase(Locale.ROOT) + occupancy.substring(1) + " occupancy expected");
+            rows.addAll(notices);
+            return String.join("\n", rows);
+        }
+    }
+
+    static String value(JSONObject data, String key) {
+        return data.isNull(key) ? "" : data.optString(key, "").trim();
+    }
+
     static final class Ride {
         final String id,line,detail;
         final int mode;
         final Geo fix;
         final Geo.Path path;
         final long start,end;
+        final ServiceInfo service = new ServiceInfo();
         Ride(String id,String line,String detail,int mode,Geo fix,Geo.Path path,long start,long end) {
             this.id=id;this.line=line;this.detail=detail;this.mode=mode;this.fix=fix;
             this.path=path;this.start=start;this.end=end;
@@ -102,8 +149,11 @@ final class Transit {
                 JSONObject next=stops.optJSONObject(0).optJSONObject("stop");
                 if(next!=null) detail+="\nNext · "+next.optString("name","");
             }
-            batch.rides.add(new Ride(base+m.getString("tripId"),l.optString("name",MODES[type]),detail,
-                    type,fix,geometry(m.optJSONObject("polyline")),0,0));
+            Ride ride = new Ride(base+m.getString("tripId"),l.optString("name",MODES[type]),detail,
+                    type,fix,geometry(m.optJSONObject("polyline")),0,0);
+            ride.service.include(m);
+            if (stops != null && stops.optJSONObject(0) != null) ride.service.include(stops.optJSONObject(0));
+            batch.rides.add(ride);
         }
         if(decoded==0 && list.length()>0) throw new IOException("Missing positions");
         return batch;
@@ -151,6 +201,14 @@ final class Transit {
             }
         }
         return batch;
+    }
+    static JSONObject tripService(Ride ride) throws Exception {
+        String base = ride.id.startsWith(BVG) ? BVG : VBB;
+        if (!ride.id.startsWith(base)) return null;
+        String id = encode(ride.id.substring(base.length()));
+        JSONObject response = (JSONObject) fetch(base + "trips/" + id +
+                "?stopovers=false&polyline=false&remarks=true&language=en");
+        return response.getJSONObject("trip");
     }
     static Geo.Path tripShape(Ride ride) throws Exception {
         String base=ride.id.startsWith(BVG)?BVG:VBB;

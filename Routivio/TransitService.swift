@@ -150,7 +150,7 @@ actor TransitService {
         components?.queryItems = [
             URLQueryItem(name: "duration", value: "60"),
             URLQueryItem(name: "results", value: "40"),
-            URLQueryItem(name: "remarks", value: "false"),
+            URLQueryItem(name: "remarks", value: "true"),
             URLQueryItem(name: "language", value: "en"),
             URLQueryItem(name: "pretty", value: "false")
         ]
@@ -158,7 +158,7 @@ actor TransitService {
         return response.departures.map { $0.model() }
     }
 
-    func trip(id: String) async throws -> TripDetails {
+    func trip(id: String, includeRemarks: Bool = true) async throws -> TripDetails {
         if id.hasPrefix("eu:") { return try await europeanTrip(String(id.dropFirst(3))) }
         let isBVG = id.hasPrefix(RadarSource.bvgPrefix)
         let rawID = isBVG ? String(id.dropFirst(RadarSource.bvgPrefix.count)) : id
@@ -169,7 +169,7 @@ actor TransitService {
         components.percentEncodedPath = "/trips/" + segment
         components.queryItems = [
             URLQueryItem(name: "stopovers", value: "true"),
-            URLQueryItem(name: "remarks", value: "false"),
+            URLQueryItem(name: "remarks", value: includeRemarks ? "true" : "false"),
             URLQueryItem(name: "polyline", value: "true"),
             URLQueryItem(name: "language", value: "en"),
             URLQueryItem(name: "pretty", value: "false")

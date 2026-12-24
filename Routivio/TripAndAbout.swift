@@ -13,7 +13,15 @@ extension Station {
             }
             Text(live?.direction ?? details?.direction ?? "").font(.title.bold()).tracking(-0.8)
             if let name = line.operatorName { caption(name) }
-            if let bus = live {
+            let board = feed.departures.first { $0.tripID == feed.selectedVehicleID }
+            let tripNotices = (details?.service.notices ?? []) + (live?.service.notices ?? []) + (board?.service.notices ?? [])
+            ServiceNotes(info: ServiceInformation(occupancy: details?.service.occupancy ?? live?.service.occupancy ?? board?.service.occupancy,
+                                                  notices: Array(Set(tripNotices)).sorted()),
+                         showOccupancy: details?.isCancelled != true)
+            if details?.isCancelled == true {
+                Label("Trip cancelled", systemImage: "xmark.circle").foregroundStyle(.orange)
+            }
+            if let bus = live, details?.isCancelled != true {
                 if let stop = bus.nextStop {
                     HStack {
                         Text("Next · " + stop.name)
@@ -43,12 +51,16 @@ extension Station {
                     }.foregroundStyle(Color.lime).frame(width:2,height:52)
                     VStack(alignment:.leading) {
                         Text(stop.name).font(.headline)
-                        if let p = stop.platform { caption("Platform " + p) }
+                        if stop.platformChanged, let platform = stop.platform, let planned = stop.plannedPlatform {
+                            Text("Platform changed from \(planned) to \(platform)").font(.caption).foregroundStyle(.orange)
+                        } else if let p = stop.platform ?? stop.plannedPlatform { caption("Platform " + p) }
+                        ServiceNotes(info: stop.service, showOccupancy: !stop.isCancelled)
                     }
                     Spacer()
                     VStack(alignment:.trailing) {
                         if let date = stop.effectiveDate { Text(date,style:.time).monospacedDigit() }
-                        Timing(seconds:stop.delay)
+                        if stop.isCancelled { Text("Stop cancelled").font(.caption.bold()).foregroundStyle(.orange) }
+                        else { Timing(seconds:stop.delay) }
                     }
                 }.padding(.horizontal,8)
             }

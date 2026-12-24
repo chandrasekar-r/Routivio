@@ -91,6 +91,10 @@ struct Stopover: Identifiable, Hashable, Sendable {
 
     var effectiveDate: Date? { arrival ?? departure ?? plannedArrival ?? plannedDeparture }
     var delay: Int? { arrivalDelay ?? departureDelay }
+    var service = ServiceInformation()
+    var isCancelled = false
+    var plannedPlatform: String?
+    var platformChanged: Bool { platform != nil && plannedPlatform != nil && platform != plannedPlatform }
 }
 
 struct TimedContinuation: Hashable, Sendable {
@@ -111,6 +115,7 @@ struct Vehicle: Identifiable, Hashable, Sendable {
 
     var nextStop: Stopover? { nextStopovers.first }
     var delay: Int? { nextStop?.delay }
+    var service = ServiceInformation()
 }
 
 struct VehiclePath: Identifiable, Hashable, Sendable {
@@ -142,7 +147,11 @@ struct Departure: Identifiable, Hashable, Sendable {
     let delay: Int?
     let platform: String?
 
-    var isLive: Bool { when != nil }
+    var isLive: Bool { when != nil && !isCancelled }
+    var service = ServiceInformation()
+    var isCancelled = false
+    var plannedPlatform: String?
+    var platformChanged: Bool { platform != nil && plannedPlatform != nil && platform != plannedPlatform }
 }
 
 struct TripDetails: Identifiable, Hashable, Sendable {
@@ -152,6 +161,8 @@ struct TripDetails: Identifiable, Hashable, Sendable {
     let stopovers: [Stopover]
     let path: [Coordinate]
     let currentLocation: Coordinate?
+    var service = ServiceInformation()
+    var isCancelled = false
 }
 
 struct Weather: Hashable, Sendable {
@@ -363,4 +374,13 @@ enum MappedStops {
         let candidates = scheduled.isEmpty ? Array(stops.values) : scheduled
         return Array(candidates.sorted { ($0.distance ?? 0,$0.id) < ($1.distance ?? 0,$1.id) }.prefix(40))
     }
+}
+
+struct ServiceInformation: Hashable, Sendable {
+    enum Occupancy: String, Hashable, Sendable {
+        case low, medium, high
+        var label: String { rawValue.capitalized + " occupancy expected" }
+    }
+    var occupancy: Occupancy?
+    var notices: [String] = []
 }
