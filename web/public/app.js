@@ -168,6 +168,8 @@
         m.to = to;
         m.t0 = now;
         m.dur = reduceMotion ? 0 : POLL_MS * 0.9;
+        // Keep the route shape if a later update arrives without one.
+        if (!v.path && m.data.path) v.path = m.data.path;
         if (m.data.line !== v.line) (m.el.querySelector(".ln") || m.el).textContent = v.line;
         if (m.data.mode !== v.mode) m.el.className = "veh " + v.mode + (m.el.classList.contains("sel") ? " sel" : "") + (m.el.classList.contains("consist") ? " consist" : "");
         m.data = v;

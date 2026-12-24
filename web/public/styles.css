@@ -111,7 +111,7 @@ h2{font-size:clamp(42px,4.7vw,72px)}
 .veh .car.lead{z-index:2}
 .veh .car svg{display:block}
 .veh .coupling{position:absolute;left:50%;top:50%;background:#0b0f14;border-radius:1px;z-index:0;pointer-events:none}
-.veh .coupling.bellows{background:#2b2f36;border-radius:0}
+.veh .coupling.bellows{background:#3a3f47;border-radius:0;box-shadow:inset 0 1px 0 #6b7280,inset 0 -1px 0 #6b7280}
 .veh.suburban{background:#1f8f3f}.veh.subway{background:#0a66d6}.veh.tram{background:#d3322a}.veh.bus{background:#8e3fc4}.veh.regional,.veh.other{background:#55595f}.veh.ferry{background:#1f8fb8}
 .section-pad{padding-block:84px}
 .app-section{background:#e8ebe2;border-block:1px solid var(--line)}

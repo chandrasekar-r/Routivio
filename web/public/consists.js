@@ -55,8 +55,11 @@
 
   // Minimum drawn car length in CSS pixels; below it the consist is enlarged
   // uniformly so proportions between modes stay true.
-  const MIN_CAR_PX = 11;
-  const MIN_ZOOM = 13.5;
+  // Minimum drawn size so consists stay legible at zooms 13-17. Width and length
+  // share one factor, so the real length/width proportions and gaps are kept.
+  const MIN_CAR_PX = 16;
+  const MIN_WIDTH_PX = 5.5;
+  const MIN_ZOOM = 12.8;
   const TRAIL_M = 420;
 
   function dist(a, b) { return Math.hypot(b.x - a.x, b.y - a.y); }
@@ -106,6 +109,94 @@
     return out;
   }
 
+
+  /* Route geometry in local metres around a reference point. */
+  function toLocal(path, ref) {
+    const kx = 111320 * Math.cos((ref.lat * Math.PI) / 180), ky = 110540;
+    return path.map((p) => ({ x: (p[0] - ref.lng) * kx, y: (p[1] - ref.lat) * ky }));
+  }
+
+  function chainOf(pts) {
+    const chain = [0];
+    for (let i = 1; i < pts.length; i++) chain.push(chain[i - 1] + dist(pts[i - 1], pts[i]));
+    return chain;
+  }
+
+  // Closest point on the polyline. Returns arc distance s, distance off the line,
+  // and the segment index.
+  function matchPath(pts, chain, p) {
+    let best = null;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+      if (len2 < 1e-9) continue;
+      const f = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2));
+      const q = { x: a.x + dx * f, y: a.y + dy * f };
+      const d = dist(p, q);
+      if (!best || d < best.d) best = { d, s: chain[i - 1] + Math.sqrt(len2) * f, i };
+    }
+    return best;
+  }
+
+  function atArc(pts, chain, s) {
+    const total = chain[chain.length - 1];
+    const d = Math.max(0, Math.min(total, s));
+    let lo = 0, hi = chain.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (chain[mid] < d) lo = mid; else hi = mid; }
+    const seg = chain[hi] - chain[lo];
+    const f = seg > 0 ? (d - chain[lo]) / seg : 0;
+    return { x: pts[lo].x + (pts[hi].x - pts[lo].x) * f, y: pts[lo].y + (pts[hi].y - pts[lo].y) * f };
+  }
+
+  /* Build the path behind a vehicle from its route shape.
+     path: [[lon, lat], ...] ordered along the trip.
+     pos: {lng, lat} of the vehicle. next: {lat, lon} of the next stop, or null.
+     back: metres of route needed behind the lead.
+     Returns { trail: [{x, y}] in local metres with x east, y north, oldest first,
+     lead last; headingDeg } or null when the vehicle is not on the shape. */
+  function routeTrail(path, pos, next, back, hint) {
+    if (!path || path.length < 2) return null;
+    const pts = toLocal(path, pos);
+    const chain = chainOf(pts);
+    const m = matchPath(pts, chain, { x: 0, y: 0 });
+    if (!m || m.d > 60) return null;
+    // Direction of travel: towards the next stop along the route. Without a next
+    // stop, follow the trip order unless a movement hint says otherwise.
+    let forward = 1;
+    if (next && Number.isFinite(next.lat) && Number.isFinite(next.lon)) {
+      const n = toLocal([[next.lon, next.lat]], pos)[0];
+      const nm = matchPath(pts, chain, n);
+      if (nm && Math.abs(nm.s - m.s) > 5) forward = nm.s > m.s ? 1 : -1;
+      else if (hint != null) forward = hint;
+    } else if (hint != null) forward = hint;
+    const trail = [];
+    const steps = Math.max(2, Math.ceil(back / 6));
+    for (let k = steps; k >= 1; k--) {
+      const s = m.s - forward * (back * k) / steps;
+      const q = atArc(pts, chain, s);
+      // Past the route end, continue straight along the end tangent.
+      if (s < 0 || s > chain[chain.length - 1]) {
+        const e = s < 0 ? 0 : chain[chain.length - 1];
+        const a = atArc(pts, chain, e), b = atArc(pts, chain, e + (s < 0 ? 5 : -5));
+        const len = dist(a, b) || 1;
+        const over = Math.abs(s - e);
+        q.x = a.x + ((a.x - b.x) / len) * over;
+        q.y = a.y + ((a.y - b.y) / len) * over;
+      }
+      trail.push(q);
+    }
+    trail.push({ x: 0, y: 0 });
+    const ahead = atArc(pts, chain, m.s + forward * 8), behind = atArc(pts, chain, m.s - forward * 8);
+    const headingDeg = ((Math.atan2(ahead.x - behind.x, ahead.y - behind.y) * 180) / Math.PI + 360) % 360;
+    return { trail, headingDeg, forward, off: m.d };
+  }
+
+  // On-screen size factor: 1 (true scale) once a car is at least MIN_CAR_PX long and
+  // MIN_WIDTH_PX wide; otherwise enlarged uniformly so car/gap proportions stay real.
+  function magnification(stock, pxPerM) {
+    return Math.max(1, MIN_CAR_PX / (stock.length * pxPerM), MIN_WIDTH_PX / (stock.width * pxPerM));
+  }
+
   // Metres per CSS pixel at a latitude and zoom for Web Mercator 512 px tiles (MapLibre).
   function metersPerPixel(lat, zoom) {
     return (78271.51696 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom);
@@ -113,41 +204,39 @@
 
   /* SVG drawing of one car, top view, nose pointing up. Units: pixels. */
   function carSVG(stock, mode, berlin, k, count, w, len, detail) {
-    const articulated = stock.joint === "articulation";
     const frontCab = k === 0;
     const rearCab = k === count - 1;
     const livery = liveryFor(mode, berlin);
     const W = 100, L = Math.max(40, Math.round(100 * len / w));
-    const taper = Math.min(L * 0.2, 42), nose = 26;
+    const taper = Math.min(L * 0.24, 46), nose = 22;
     const f = frontCab ? nose : 0, r = rearCab ? nose : 0;
-    const ft = frontCab ? taper : 6, rt = rearCab ? taper : 6;
+    const ft = frontCab ? taper : 5, rt = rearCab ? taper : 5;
     const path = "M" + f + ",0 L" + (W - f) + ",0 Q" + W + ",0 " + W + "," + ft +
       " L" + W + "," + (L - rt) + " Q" + W + "," + L + " " + (W - r) + "," + L +
       " L" + r + "," + L + " Q0," + L + " 0," + (L - rt) +
       " L0," + ft + " Q0,0 " + f + ",0 Z";
-    let inner = '<path d="' + path + '" fill="' + livery.body + '" stroke="#0b0f14" stroke-width="4" stroke-linejoin="round"/>';
-    // Livery band along the lower body sides.
+    let inner = '<path d="' + path + '" fill="' + livery.body + '" stroke="#0b0f14" stroke-width="5" stroke-linejoin="round"/>';
+    // Roof band in the livery accent, kept inside the body.
+    if (livery.band) {
+      inner += '<rect x="42" y="' + (frontCab ? taper + 4 : 8) + '" width="16" height="' + Math.max(6, L - (frontCab ? taper : 0) - (rearCab ? taper : 0) - 12).toFixed(1) + '" rx="4" fill="' + livery.band + '" opacity="0.95"/>';
+    }
     if (detail) {
-      const top = frontCab ? taper + 6 : 8, bottom = rearCab ? L - taper - 6 : L - 8;
+      const top = frontCab ? taper + 4 : 7, bottom = rearCab ? L - taper - 4 : L - 7;
       const span = Math.max(10, bottom - top);
-      const n = Math.max(2, Math.round(span / 34));
+      const n = Math.max(2, Math.round(span / 30));
       const step = span / n;
       for (let i = 0; i < n; i++) {
-        const y = top + i * step + step * 0.18;
-        inner += '<rect x="7" y="' + y.toFixed(1) + '" width="13" height="' + (step * 0.62).toFixed(1) + '" rx="3" fill="#0b1622"/>';
-        inner += '<rect x="80" y="' + y.toFixed(1) + '" width="13" height="' + (step * 0.62).toFixed(1) + '" rx="3" fill="#0b1622"/>';
+        const y = top + i * step;
+        // Windows along both sides.
+        inner += '<rect x="5" y="' + (y + step * 0.2).toFixed(1) + '" width="15" height="' + (step * 0.5).toFixed(1) + '" rx="2" fill="#0b1622"/>';
+        inner += '<rect x="80" y="' + (y + step * 0.2).toFixed(1) + '" width="15" height="' + (step * 0.5).toFixed(1) + '" rx="2" fill="#0b1622"/>';
+        // Door lines across the body between window groups.
+        if (i > 0 && i % 2 === 0) inner += '<rect x="4" y="' + y.toFixed(1) + '" width="92" height="3" fill="#0b0f1499"/>';
       }
-      if (mode === "regional" || mode === "other") {
-        for (let i = 0; i < n; i++) {
-          const y = top + i * step + step * 0.18;
-          inner += '<rect x="30" y="' + y.toFixed(1) + '" width="40" height="' + (step * 0.62).toFixed(1) + '" rx="3" fill="#0b1622cc"/>';
-        }
-      }
-      if (frontCab) inner += '<path d="M' + (f + 8) + ',9 L' + (W - f - 8) + ',9 L' + (W - 14) + ',' + (taper * 0.75).toFixed(1) + ' L14,' + (taper * 0.75).toFixed(1) + ' Z" fill="#0b1622"/>';
-      if (rearCab && !frontCab) inner += '<rect x="16" y="' + (L - taper * 0.75).toFixed(1) + '" width="68" height="' + (taper * 0.45).toFixed(1) + '" rx="4" fill="#0b1622"/>';
-    } else if (frontCab) {
-      inner += '<rect x="18" y="8" width="64" height="' + Math.max(6, taper * 0.4).toFixed(1) + '" rx="3" fill="#0b1622"/>';
     }
+    // Windscreens on cab ends.
+    if (frontCab) inner += '<path d="M' + (f + 6) + ',7 L' + (W - f - 6) + ',7 L' + (W - 12) + ',' + (taper * 0.7).toFixed(1) + ' L12,' + (taper * 0.7).toFixed(1) + ' Z" fill="#0b1622"/>';
+    if (rearCab) inner += '<path d="M12,' + (L - taper * 0.7).toFixed(1) + ' L' + (W - 12) + ',' + (L - taper * 0.7).toFixed(1) + ' L' + (W - r - 6) + ',' + (L - 7) + ' L' + (r + 6) + ',' + (L - 7) + ' Z" fill="#0b1622"/>';
     return '<svg viewBox="0 0 ' + W + ' ' + L + '" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true">' + inner + '</svg>';
   }
 
@@ -157,7 +246,7 @@
   function liveryFor(mode, berlin) {
     if (mode === "suburban" && berlin) return { body: "#8c1d30", band: "#dba83f" };
     if (mode === "regional" || mode === "other") return { body: "#cc1219", band: "#e0e0e0" };
-    if ((mode === "subway" || mode === "tram") && berlin) return { body: "#f7cc17", band: "#1e1e1e" };
+    if ((mode === "subway" || mode === "tram") && berlin) return { body: "#f7cc17", band: null };
     if (mode === "subway") return { body: "#3b7ddd", band: null };
     if (mode === "tram") return { body: "#d9534f", band: null };
     return { body: "#3f9d5a", band: null };
@@ -223,19 +312,63 @@
       record(m);
       const ll = m.marker.getLngLat();
       const here = map.project(ll);
-      const trail = s.trail.map((p) => { const q = map.project(p); return { x: q.x - here.x, y: q.y - here.y }; });
-      if (!trail.length) trail.push({ x: 0, y: 0 });
-      // True to scale, with a minimum drawn size when zoomed out.
       const pxPerM = 1 / metersPerPixel(ll.lat, zoom);
-      const magnify = Math.max(1, MIN_CAR_PX / (stock.length * pxPerM));
+      const magnify = magnification(stock, pxPerM);
       const scale = pxPerM * magnify;
       const w = stock.width * scale, len = stock.length * scale;
       const count = stock.cars;
       const offsets = [];
       for (let k = 0; k < count; k++) offsets.push(offsetOf(stock, k) * scale);
-      const cars = layout(trail, offsets, s.heading);
+      const need = offsetOf(stock, count - 1) * magnify + stock.length;
+
+      // Preferred: snap to the route shape and lay cars back along the track,
+      // with travel direction from the next stop. Otherwise use the trail of
+      // drawn positions or the feed heading. With no direction at all, keep the
+      // compact line badge rather than inventing an orientation.
+      let trail = null;
+      const hint = s.heading == null ? null : undefined;
+      if (m.data.path && m.data.path.length > 1) {
+        const next = Number.isFinite(m.data.destLat) ? { lat: m.data.destLat, lon: m.data.destLon }
+          : Number.isFinite(m.data.nextLat) ? { lat: m.data.nextLat, lon: m.data.nextLon } : null;
+        let h = null;
+        if (s.heading != null) h = s.heading;
+        else if (Number.isFinite(m.data.heading)) h = (m.data.heading * Math.PI) / 180;
+        const r = routeTrail(m.data.path, { lng: ll.lng, lat: ll.lat }, next, Math.max(need, 60), null);
+        if (r) {
+          // Resolve ambiguous direction (no usable next stop) from movement or feed heading.
+          let forward = r.forward;
+          if (!next && h != null) {
+            const diff = Math.abs(Math.atan2(Math.sin((r.headingDeg * Math.PI) / 180 - h), Math.cos((r.headingDeg * Math.PI) / 180 - h)));
+            if (diff > Math.PI / 2) forward = -r.forward;
+          }
+          const rr = forward === r.forward ? r : routeTrail(m.data.path, { lng: ll.lng, lat: ll.lat }, null, Math.max(need, 60), forward);
+          const kx = 111320 * Math.cos((ll.lat * Math.PI) / 180);
+          trail = rr.trail.map((p) => {
+            const q = map.project([ll.lng + p.x / kx, ll.lat + p.y / 110540]);
+            return { x: q.x - here.x, y: q.y - here.y };
+          });
+          s.source = "route";
+        }
+      }
+      if (!trail) {
+        const moved = s.trail.length > 1 && s.heading != null;
+        if (moved) {
+          trail = s.trail.map((p) => { const q = map.project(p); return { x: q.x - here.x, y: q.y - here.y }; });
+          s.source = "trail";
+        } else if (Number.isFinite(m.data.heading)) {
+          s.heading = s.heading ?? (m.data.heading * Math.PI) / 180;
+          trail = [{ x: 0, y: 0 }];
+          s.source = "heading";
+        } else {
+          if (s.cars.length || s.lead) clearCars(m, s);
+          s.source = "none";
+          return;
+        }
+      }
+      const heading = s.heading != null ? s.heading : Number.isFinite(m.data.heading) ? (m.data.heading * Math.PI) / 180 : 0;
+      const cars = layout(trail, offsets, heading);
       const bearing = (map.getBearing() * Math.PI) / 180;
-      const detail = len >= 22;
+      const detail = len >= 18;
       const sig = [count, w.toFixed(1), len.toFixed(1), detail, m.data.mode, berlin].join("|");
       if (sig !== s.sig || !s.lead) {
         clearCars(m, s);
@@ -260,8 +393,8 @@
           const joint = document.createElement("span");
           const articulated = stock.joint === "articulation";
           joint.className = "coupling" + (articulated ? " bellows" : "");
-          const jw = articulated ? w * 0.8 : w * 0.3;
-          const jh = Math.max(1.5, stock.gap * scale);
+          const jw = articulated ? w * 0.86 : Math.max(2, w * 0.32);
+          const jh = Math.max(articulated ? 2.5 : 2, stock.gap * scale);
           joint.style.width = jw.toFixed(1) + "px";
           joint.style.height = jh.toFixed(1) + "px";
           joint.style.marginLeft = (-jw / 2).toFixed(1) + "px";
@@ -272,6 +405,7 @@
         m.el.appendChild(s.label);
         s.sig = sig;
       }
+      m.el.dataset.headingSource = s.source;
       for (let k = 1; k < count; k++) {
         const c = cars[k];
         s.cars[k - 1].style.transform = "translate(" + c.x.toFixed(1) + "px," + c.y.toFixed(1) + "px) rotate(" + (c.angle - bearing).toFixed(3) + "rad)";
@@ -296,7 +430,7 @@
     return { draw, record, refreshAll, schedule, state };
   }
 
-  const api = { stockFor, carsFor, offsetOf, layout, metersPerPixel, create, MIN_ZOOM };
+  const api = { routeTrail, stockFor, carsFor, offsetOf, layout, metersPerPixel, magnification, create, MIN_ZOOM, MIN_CAR_PX, MIN_WIDTH_PX };
   root.RoutivioConsists = api;
   globalThis.RoutivioConsists = api;
 })(typeof window !== "undefined" ? window : globalThis);
