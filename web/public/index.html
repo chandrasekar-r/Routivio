@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Routivio — Watch public transport move</title>
+  <meta name="description" content="Explore buses, trams and trains on an interactive transit map of Berlin, Vienna, Munich and Zurich. An open-source transit app for iOS and Android preview.">
+  <meta name="theme-color" content="#f5f4ed">
+  <link rel="canonical" href="https://routivio.rclabs.in/">
+  <meta property="og:title" content="Routivio — Watch public transport move">
+  <meta property="og:description" content="A map for curious commuters. Live-updating Berlin radar, estimated vehicle positions in Vienna, Munich and Zurich, and a native transit app.">
+  <meta property="og:image" content="https://routivio.rclabs.in/assets/berlin.webp">
+  <meta property="og:url" content="https://routivio.rclabs.in/">
+  <link rel="icon" href="/assets/mark.png" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/vendor/maplibre-gl.css">
+</head>
+<body>
+<a class="skip" href="#map">Skip to interactive map</a>
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top"><img src="/assets/mark.png" width="36" height="36" alt=""><span>routivio<span class="brand-dot">.</span></span></a>
+    <nav aria-label="Main navigation">
+      <a href="#map">Explore</a>
+      <a href="#devices">Mobile app</a>
+      <a class="nav-data" href="#data">Data &amp; privacy</a>
+    </nav>
+    <a class="source-link" href="https://github.com/chandrasekar-r/Routivio">GitHub <svg class="arrow-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.5 12 4M5 4h7v7"/></svg></a>
+  </div>
+</header>
+<main id="top">
+  <section class="hero layout" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="route-symbol" aria-hidden="true"></span> Public transport, in motion</p>
+      <h1 id="hero-title">Watch the<br class="desktop-break"> city move<span class="headline-dot">.</span></h1>
+      <p class="hero-description">See buses, trams and trains on the map. Tap one to see where it's headed.</p>
+      <a class="btn primary" href="#map">Explore the map <svg class="arrow-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.5 12 4M5 4h7v7"/></svg></a>
+      <a class="text-link" href="#devices">Meet the mobile app <span aria-hidden="true">↓</span></a>
+      <dl class="hero-facts">
+        <div><dt>01 / At your fingertips</dt><dd>4 cities to explore in your browser</dd></div>
+        <div><dt>02 / Know your data</dt><dd>Live-updating feeds and estimated positions, clearly labelled</dd></div>
+      </dl>
+      <p class="hero-note">Independent, open source · iOS 17+ · Android preview</p>
+    </div>
+    <section id="map" class="mapsec" aria-labelledby="map-title">
+      <div class="map-intro">
+        <div><p class="eyebrow">01 / Interactive map</p><h2 id="map-title">Pick a city.</h2></div>
+        <p>Pan, zoom and select a line marker.</p>
+      </div>
+      <div class="demo">
+<div class="demo-bar">
+        <div class="seg" role="group" aria-label="City">
+          <button type="button" data-city="berlin" aria-pressed="true">Berlin</button>
+          <button type="button" data-city="vienna" aria-pressed="false">Vienna</button>
+          <button type="button" data-city="munich" aria-pressed="false">Munich</button>
+          <button type="button" data-city="zurich" aria-pressed="false">Zurich</button>
+        </div>
+        <div class="status" id="status" role="status" aria-live="polite" data-state="loading"><span class="dot"></span><span id="status-text">Loading map…</span></div>
+      </div>
+
+      <div class="modes" role="group" aria-label="Modes">
+        <button type="button" data-mode="suburban" aria-pressed="true">
+          <span class="m-ic suburban" aria-hidden="true">S</span><span>S-Bahn</span>
+        </button>
+        <button type="button" data-mode="subway" aria-pressed="true">
+          <span class="m-ic subway" aria-hidden="true">U</span><span>U-Bahn</span>
+        </button>
+        <button type="button" data-mode="tram" aria-pressed="true">
+          <span class="m-ic tram" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M12 3v3"/><rect x="6" y="6" width="12" height="11" rx="2"/><path d="M6 12h12"/><circle cx="9" cy="14.5" r=".7" fill="currentColor"/><circle cx="15" cy="14.5" r=".7" fill="currentColor"/><path d="m8 17-2 4"/><path d="m16 17 2 4"/></svg></span><span>Tram</span>
+        </button>
+        <button type="button" data-mode="bus" aria-pressed="true">
+          <span class="m-ic bus" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="14" rx="2.5"/><path d="M4 11h16"/><circle cx="8" cy="14.5" r=".8" fill="currentColor"/><circle cx="16" cy="14.5" r=".8" fill="currentColor"/><path d="M7 18v2"/><path d="M17 18v2"/></svg></span><span>Bus</span>
+        </button>
+        <button type="button" data-mode="regional" aria-pressed="true">
+          <span class="m-ic regional" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 10h14"/><circle cx="9" cy="13.5" r=".8" fill="currentColor"/><circle cx="15" cy="13.5" r=".8" fill="currentColor"/><path d="m8 17-2 4"/><path d="m16 17 2 4"/><path d="M7 20h10"/></svg></span><span>Regional</span>
+        </button>
+        <button type="button" data-mode="ferry" aria-pressed="true" hidden>
+          <span class="m-ic ferry" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18c2 1.2 4 1.2 6 0s4-1.2 6 0 4 1.2 4 0"/><path d="M5 15 3 10l9-3 9 3-2 5"/><path d="M12 7V4"/></svg></span><span>Ferry</span>
+        </button>
+      </div>
+
+      <div class="mapwrap">
+        <div id="livemap" aria-label="Interactive transit map"></div>
+        <div class="mapnote" id="mapnote">Loading the map and vehicle feed…</div>
+        <aside class="detail" id="detail" hidden aria-live="polite">
+          <button type="button" class="close" id="detail-close" aria-label="Close vehicle details">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+          <div class="detail-line"><span class="badge" id="d-line"></span><span id="d-product"></span></div>
+          <dl>
+            <div id="d-dir-row"><dt>Direction</dt><dd id="d-dir"></dd></div>
+            <div id="d-next-row"><dt>Next stop</dt><dd id="d-next"></dd></div>
+            <div id="d-delay-row"><dt>Delay</dt><dd id="d-delay"></dd></div>
+          </dl>
+          <p class="detail-src" id="d-src"></p>
+        </aside>
+      </div>
+      <p class="mapfoot"><span id="count">Waiting for vehicle feed</span> <span class="muted">· Select a vehicle for line, direction and available delay. Map © <a href="https://openfreemap.org/" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" rel="noopener">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap contributors</a>.</span></p>
+
+        <noscript><p class="noscript-note">Enable JavaScript to explore the live-updating map. You can still view the app screenshots below.</p></noscript>
+      </div>
+      <p class="map-disclaimer"><strong>Positions are approximate.</strong> Berlin uses the BVG or VBB radar feed; other preview cities use timetable-based estimates with available delays. <a href="#data">How it works →</a></p>
+    </section>
+  </section>
+  <section id="showcase" class="app-section section-pad" aria-labelledby="devices-title">
+    <div id="devices" class="layout app-layout">
+      <div class="app-copy">
+        <p class="eyebrow"><span class="route-symbol" aria-hidden="true"></span> 02 / On your phone</p>
+        <h2 id="devices-title">Take the map<br>with you.</h2>
+        <p>Routivio's native app brings a more immersive view of your city's transit network, with 3D vehicles and nearby departures.</p>
+        <ol class="use-cases">
+          <li><span class="step-number">01</span><div><h3>Find your ride.</h3><p>Search a place or check departures near you.</p></div></li>
+          <li><span class="step-number">02</span><div><h3>Follow a vehicle.</h3><p>On iOS, tap a vehicle to see the next stop, or follow its trip on the map.</p></div></li>
+          <li><span class="step-number">03</span><div><h3>Explore your own way.</h3><p>Choose transit modes or lines, and compare routes to your destination.</p></div></li>
+        </ol>
+        <div class="build-links">
+          <a href="https://github.com/chandrasekar-r/Routivio/blob/main/BUILD_ON_MAC.md"><span><strong>iOS 17+</strong><small>Build with Xcode</small></span><svg class="arrow-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.5 12 4M5 4h7v7"/></svg></a>
+          <a href="https://github.com/chandrasekar-r/Routivio/blob/main/Android/README.md"><span><strong>Android 8.0+</strong><small>Preview · build an APK</small></span><svg class="arrow-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.5 12 4M5 4h7v7"/></svg></a>
+        </div>
+      </div>
+      <div class="app-images">
+        <figure><img src="/assets/berlin.webp" width="603" height="1311" alt="Routivio iOS app showing three-dimensional train and tram models around Alexanderplatz in Berlin" loading="lazy" decoding="async"><figcaption><span class="station-dot green"></span> Berlin <small>BVG feed</small></figcaption></figure>
+        <figure><img src="/assets/vienna.webp" width="603" height="1311" alt="Routivio iOS app showing Vienna's 3D city map and estimated vehicles" loading="lazy" decoding="async"><figcaption><span class="station-dot amber"></span> Vienna <small>Estimated</small></figcaption></figure>
+        <p class="image-note">Actual iOS simulator screenshots · not a live feed</p>
+      </div>
+    </div>
+  </section>
+  <section id="features" class="data-section section-pad">
+    <div id="data" class="layout data-layout">
+      <div>
+        <p class="eyebrow"><span class="route-symbol" aria-hidden="true"></span> 03 / Behind the map</p>
+        <h2>Know what<br>you're seeing.</h2>
+        <p class="data-intro">A moving marker is not a GPS guarantee. We show the feed status so you can distinguish fresh data, estimates and stale positions.</p>
+      </div>
+      <div class="data-detail">
+        <dl class="feed-list">
+          <div><dt><span class="station-dot green"></span> Live BVG / Live VBB</dt><dd>Berlin radar data via <a href="https://transport.rest/">transport.rest</a>. VBB is the backup feed. Vehicle positions may be calculated by the source or animated between reports.</dd></div>
+          <div><dt><span class="station-dot amber"></span> Estimated</dt><dd>Vienna, Munich and Zurich in the web preview. <a href="https://transitous.org/">Transitous</a> route shapes, timetables and available delays estimate each vehicle's progress.</dd></div>
+          <div><dt><span class="station-dot gray"></span> Last known / Offline</dt><dd>When updates fail, the map identifies stale positions or unavailable data rather than presenting them as current.</dd></div>
+        </dl>
+        <p class="privacy"><strong>Location is optional.</strong> The mobile app uses foreground location only and maintains no location history. Browsing or trip planning can send relevant requests to map and transit providers. <a href="https://github.com/chandrasekar-r/Routivio#location-and-data-services">Read the details</a></p>
+      </div>
+    </div>
+  </section>
+  <section class="closing">
+    <div class="layout closing-inner">
+      <div><p class="eyebrow">Built in the open</p><h2>A small project for<br>the joy of moving.</h2></div>
+      <div><p>Routivio is an independent, MIT-licensed experiment. Explore the source, build the app or contribute improvements.</p>
+      <a class="btn primary" href="https://github.com/chandrasekar-r/Routivio">View source on GitHub <svg class="arrow-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 12.5 12 4M5 4h7v7"/></svg></a></div>
+    </div>
+  </section>
+</main>
+<footer class="foot">
+  <div class="layout foot-inner">
+    <a class="brand" href="#top"><img src="/assets/mark.png" width="28" height="28" alt=""><span>routivio<span class="brand-dot">.</span></span></a>
+    <div class="foot-links"><a href="https://github.com/chandrasekar-r/Routivio">GitHub</a><a href="https://github.com/chandrasekar-r/Routivio/blob/main/CREDITS.md">Service credits</a><a href="https://rclabs.in/experiments/routivio/">An rclabs experiment</a></div>
+    <p>Transit data: <a href="https://v6.bvg.transport.rest/">BVG</a>, <a href="https://v6.vbb.transport.rest/">VBB</a> via transport.rest and <a href="https://transitous.org/sources/">Transitous</a>. Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Independent project; not affiliated with transit operators.</p>
+  </div>
+</footer>
+<script src="/vendor/maplibre-gl.js" defer></script>
+<script src="/consists.js" defer></script>
+<script src="/app.js" defer></script>
+</body>
+</html>
