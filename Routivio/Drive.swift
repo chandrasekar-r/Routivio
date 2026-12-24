@@ -213,10 +213,13 @@ enum Consist {
 
     // Minimum drawn car length in screen points. Below it the whole consist is
     // enlarged uniformly, so proportions between modes stay true.
-    static let minimumCarPoints = 11.0
+    static let minimumCarPoints = 16.0
+    // Minimum drawn body width, so narrow cars stay legible at city zooms.
+    static let minimumWidthPoints = 5.5
 
-    static func magnification(carPoints: Double) -> Double {
-        carPoints >= minimumCarPoints ? 1 : minimumCarPoints/max(carPoints, 0.01)
+    // One factor for length and width, so real proportions and gaps are kept.
+    static func magnification(carPoints: Double, widthPoints: Double) -> Double {
+        max(1, minimumCarPoints/max(carPoints, 0.01), minimumWidthPoints/max(widthPoints, 0.01))
     }
 
     // Pose of every car, lead first. `offsets` are distances behind the lead in
@@ -264,5 +267,16 @@ enum Consist {
         guard hypot(b.x - a.x, b.y - a.y) > 1e-9 else { return 1 }
         let tangent = atan2(b.x - a.x, a.y - b.y)
         return cos(heading - tangent) >= 0 ? 1 : -1
+    }
+
+    // Track tangent at arc position s, pointing towards the destination when known.
+    static func tangent(_ street: Street, at s: Double, towards destination: Coordinate?) -> Double? {
+        let a = street.point(s-55), b = street.point(s+55)
+        guard hypot(b.x-a.x, b.y-a.y) > 1e-6 else { return nil }
+        var sign = 1.0
+        if let destination, let d = street.match(MKMapPoint(destination.clCoordinate)), abs(d-s) > 1 {
+            sign = d > s ? 1 : -1
+        }
+        return atan2(sign*(b.x-a.x), sign*(a.y-b.y))
     }
 }

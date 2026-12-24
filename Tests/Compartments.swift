@@ -36,7 +36,8 @@ import MapKit
         }
         let vienna = RollingStock.stock(for: .subway, line: "U1", berlin: false)!
         precondition(vienna.name.contains("default"), "non-Berlin stock uses named generic defaults")
-        precondition(Consist.magnification(carPoints: 20) == 1 && Consist.magnification(carPoints: 5.5) == 2)
+        precondition(Consist.magnification(carPoints: 20, widthPoints: 6) == 1 && Consist.magnification(carPoints: 8, widthPoints: 2.75) == 2)
+        precondition(Consist.magnification(carPoints: 40, widthPoints: 2.75) == 2, "narrow bodies are widened by the same factor")
 
         // An L-shaped route: east along a street, then a right-angle turn north.
         let street = Street([Coordinate(latitude: 52.5200, longitude: 13.4050),
@@ -95,6 +96,12 @@ import MapKit
         }
         let noRoute = Consist.poses(lead: fix, heading: 1, street: Street([]), forward: 1, offsets: tramOffsets)
         precondition(abs(noRoute[6].point.distance(to: fix) - tramOffsets[6]) < 0.01)
+        // Heading of a vehicle that has not moved comes from the track tangent towards its destination.
+        let eastward = Consist.tangent(street, at: street.match(street.point(leadS))!, towards: Coordinate(latitude: 52.5230, longitude: 13.4100))
+        precondition(eastward != nil && abs(eastward! - 0) < 0.05, "destination north of the corner means heading north")
+        let westward = Consist.tangent(street, at: street.match(lead)!, towards: Coordinate(latitude: 52.5200, longitude: 13.4055))
+        precondition(westward != nil && abs(abs(westward!) - .pi) < 0.05, "destination west of the corner means heading south")
+
         print("PASS — rolling stock specs, curved-route placement, spacing, end clamping and heading fallback")
     }
 }

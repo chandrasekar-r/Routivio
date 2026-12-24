@@ -48,6 +48,11 @@ final class Motor: UIControl {
     let product: TransitProduct
     // Real dimensions for this line's rolling stock; nil for buses and ferries.
     let stock: RollingStock?
+    // False until the heading comes from the route, a feed bearing or movement.
+    // Until then a consist is drawn as its lead car only, never pointing north by default.
+    private(set) var headingKnown = false
+    // Destination of the trip, used to orient a vehicle that has not moved yet.
+    private var destination: Coordinate?
     // Screen points per model point actually drawn, including true-to-scale sizing.
     private var drawnScale = 1.0
     private var lastDrawnScale = Double.infinity
@@ -79,10 +84,14 @@ final class Motor: UIControl {
         stock = RollingStock.stock(for: product, line: bus.line.name, berlin: bus.coordinate.inBerlin)
         carCount = stock?.cars ?? 1
         super.init(frame:CGRect(x:0,y:0,width:44,height:48))
+        destination = Self.destination(of: bus)
         if let s = road.match(location) {
-            let p = road.point(s-55), q = road.point(s+55)
-            heading = atan2(q.x-p.x,p.y-q.y)
             location = road.point(s)
+            heading = Consist.tangent(road, at: s, towards: destination) ?? heading
+            headingKnown = true
+        } else if let bearing = bus.bearing {
+            heading = bearing * .pi/180
+            headingKnown = true
         }
         isAccessibilityElement = true
         accessibilityTraits = .button
@@ -321,7 +330,15 @@ final class Motor: UIControl {
             route = v.movementPath
             road = Street(route)
             if road.nodes.count > 1 { track = road }
-            if drive == nil, let s = road.match(location) {
+            destination = Self.destination(of: v) ?? destination
+            if !headingKnown, drive == nil, let s = road.match(location) {
+                // The route arrived after the first fix: take the heading from the track.
+                if let t = Consist.tangent(road, at: s, towards: destination) {
+                    heading = t
+                    headingKnown = true
+                    orienting = nil
+                }
+            } else if drive == nil, let s = road.match(location) {
                 let a = road.point(s-60), b = road.point(s+60)
                 let delta = atan2(b.x-a.x,a.y-b.y)-heading
                 orienting = (now,heading,atan2(sin(delta),cos(delta)))
@@ -404,6 +421,7 @@ final class Motor: UIControl {
         let state = path.pose(time)
         location = state.point
         heading = state.angle
+        headingKnown = true
         if time >= path.began+path.duration {
             drive = nil
             if var next = nextDrive, time < next.began+next.duration {
@@ -415,6 +433,12 @@ final class Motor: UIControl {
             }
             nextDrive = nil
         }
+    }
+
+
+    // Last stopover with a coordinate: the destination, which lies ahead.
+    private static func destination(of v: Vehicle) -> Coordinate? {
+        v.nextStopovers.last(where: { $0.coordinate != nil })?.coordinate
     }
 
     // The route used to lay out trailing cars, if the lead is still on it.
@@ -431,6 +455,14 @@ final class Motor: UIControl {
     // `unitScale` is screen points per model point for a true-to-scale consist.
     func place(_ point: CGPoint, camera: MKMapCamera, selected: Bool, cars: [CarPose] = [],
                offsets: [CGPoint] = [], unitScale: Double = 1) {
+        center = point
+        // No route, bearing or movement yet: show only the compact line badge.
+        let unknown = stock != nil && !headingKnown
+        if body3D.isHidden != unknown { body3D.isHidden = unknown }
+        if unknown {
+            for car in trailers where !car.isHidden { car.isHidden = true }
+            for joint in couplings where !joint.isHidden { joint.isHidden = true }
+        }
         center = point
         let angle = heading - camera.heading * .pi/180
         let pitch = camera.pitch * .pi/180

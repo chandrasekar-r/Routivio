@@ -378,7 +378,7 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
             let margin: CGFloat = motor.carCount > 1 ? 160 : 0
             motor.isHidden = !map.bounds.insetBy(dx:-margin,dy:-margin).contains(pixel)
             if !motor.isHidden {
-                if motor.carCount > 1, let stock = motor.stock {
+                if motor.carCount > 1, let stock = motor.stock, motor.headingKnown {
                     let street = motor.consistStreet
                     let forward = street.map { Consist.forward(on: $0, at: motor.location, heading: motor.heading) } ?? 1
                     // True to scale: metres to screen points through the local map scale.
@@ -386,7 +386,8 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                     let mapPointsPerScreenPoint = MKMapPoint(motor.location.coordinate).distance(to:MKMapPoint(near))/50
                     let mapPointsPerMetre = MKMapPointsPerMeterAtLatitude(motor.location.coordinate.latitude)
                     let screenPointsPerMetre = mapPointsPerMetre/max(mapPointsPerScreenPoint, 1e-9)
-                    let magnify = Consist.magnification(carPoints: stock.carLength*screenPointsPerMetre)
+                    let magnify = Consist.magnification(carPoints: stock.carLength*screenPointsPerMetre,
+                                                        widthPoints: stock.width*screenPointsPerMetre)
                     let unit = screenPointsPerMetre*magnify/Double(Motor.pointsPerMetre)
                     let offsetsMetres = (0..<stock.cars).map { stock.offset(of: $0)*mapPointsPerMetre*magnify }
                     let cars = Consist.poses(lead: motor.location, heading: motor.heading, street: street,
