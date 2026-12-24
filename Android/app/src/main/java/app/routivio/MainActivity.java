@@ -48,7 +48,7 @@ public final class MainActivity extends Activity implements LocationListener {
         work.execute(()->{
             try {
                 Geo.Path path=Transit.tripShape(ride);
-                if(path!=null)ui.post(()->{map.shapes.put(ride.id,path);if(ride.id.equals(map.followId))map.route=path;});
+                if(path!=null)ui.post(()->{map.shapes.put(ride.id,path);if(ride.id.equals(map.followId))map.route=path;map.invalidate();});
             } catch(Exception ignored) {
                 // A missing shape should never block the next position report.
             } finally {ui.post(()->shapeRequests--);}
@@ -232,6 +232,7 @@ public final class MainActivity extends Activity implements LocationListener {
                     if(!active || generation!=request)return;
                     source=updates.label;
                     map.accept(updates);count(shown);
+                    for(Transit.Ride ride:updates.rides)if(ride.id.equals(map.followId))loadShape(ride);
                     for(Transit.Ride ride:updates.rides)if(ride.mode==0)loadShape(ride);
                     boolean eu=source.equals("Estimated");
                     if(eu){lastEuropeanCenter=map.center;lastEuropeanLoad=SystemClock.elapsedRealtime();lastEuropeanZoom=map.zoom;}
@@ -288,7 +289,7 @@ public final class MainActivity extends Activity implements LocationListener {
     }
     void showVehicle(Transit.Ride r){
         new AlertDialog.Builder(this).setTitle(r.line+" · "+Transit.MODES[r.mode]).setMessage(r.detail+"\n"+source)
-                .setPositiveButton("Follow",(d,i)->{followGPS=false;map.followId=r.id;map.route=r.path!=null?r.path:map.shapes.get(r.id);loadShape(r);map.invalidate();})
+                .setPositiveButton("Follow",(d,i)->{map.follow(r);loadShape(r);})
                 .setNeutralButton("Only this line",(d,i)->{map.lineFilter=r.line;map.invalidate();})
                 .setNegativeButton("Close",null).show();
     }

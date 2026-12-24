@@ -9,7 +9,7 @@ import java.time.Instant;
 import java.util.*;
 
 final class Transit {
-    static final String UA="Routivio-Android/0.3.0 (https://github.com/chandrasekar-r/Routivio)";
+    static final String UA="Routivio-Android/0.4.0 (https://github.com/chandrasekar-r/Routivio)";
     static final String EU="https://api.transitous.org/api/v6/";
     static final String BVG="https://v6.bvg.transport.rest/";
     static final String VBB="https://v6.vbb.transport.rest/";

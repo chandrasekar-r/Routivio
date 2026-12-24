@@ -4,6 +4,32 @@ final class Actor {
     Transit.Ride ride;
     Geo position,origin;
     Geo.Path path;
+    final Rail rail;
+    private Geo.Path track, previousLeg;
+    private double fraction,direction=1;
+    private boolean straight;
+
+    void layoutRail(Camera3D camera,double density,Geo.Path cached){
+        if(rail==null)return;
+        if(!moving && ride.fix!=null){
+            Geo.Path geometry=ride.path!=null?ride.path:cached;
+            if(geometry!=null && geometry!=track)matchTrack(geometry);
+        }
+        if(!oriented){rail.visible=0;return;}
+        rail.layout(camera,density,position,heading,track,fraction,direction,previousLeg);
+    }
+
+    private void matchTrack(Geo.Path geometry){
+        double f=geometry.nearest(position);
+        if(geometry.length==0 || geometry.point(f).meters(position)>50)return;
+        track=geometry;
+        fraction=f;
+        double reach=5/(geometry.length*40075017*Math.cos(Math.toRadians(position.lat())));
+        Geo from=geometry.point(f-reach), to=geometry.point(f+reach);
+        double tangent=Math.atan2(to.x-from.x,from.y-to.y);
+        direction=oriented && Math.cos(heading-tangent)<0?-1:1;
+        if(!oriented){heading=tangent;oriented=true;}
+    }
     double a,b,heading,speed,ratio,travel,cadence=5;
     long began, lastFrame;
     boolean oriented,recovering;
@@ -19,11 +45,19 @@ final class Actor {
             correction=new Geo(position.x-target.x,position.y-target.y);
             correctedAt=now;
         }else correction=null;
+        if(rail!=null && ride.end<=next.start){
+            Geo.Path old=ride.path;
+            previousLeg=old!=null && old.point(1).meters(next.path.point(0))<3?old:null;
+        }
         recovering=false;
         ride=next;
     }
     boolean moving;
-    Actor(Transit.Ride r,long now){ride=r;position=r.fix;began=now;}
+    Actor(Transit.Ride r,long now){
+        ride=r;position=r.fix;began=now;
+        Geo start=r.fix!=null?r.fix:r.path.point(0);
+        rail=Rail.forLine(r.mode,r.line,start.berlin());
+    }
     void accept(Transit.Ride r,long now,boolean animate,Geo.Path cached) {
         sample(now,0,animate);
         Geo oldFix=ride.fix;
@@ -35,13 +69,21 @@ final class Actor {
         recovering=false;
         origin=position;
         double gap=origin.meters(r.fix);
-        if(!animate || gap>900 || gap<0.45){position=r.fix;moving=false;speed=0;return;}
+        track=null;
+        if(!animate || gap>900 || gap<0.45){
+            if(rail!=null && gap>=.45 && gap<=900){
+                heading=Math.atan2(r.fix.x-origin.x,origin.y-r.fix.y);
+                oriented=true;
+            }
+            position=r.fix;moving=false;speed=0;return;
+        }
         path=r.path!=null?r.path:cached;
         if(path!=null){
             a=path.nearest(origin);b=path.nearest(r.fix);
             if(Math.abs(a-b)*path.length<1e-10 || path.point(a).meters(origin)>35 || path.point(b).meters(r.fix)>35 ||
                     Math.abs(b-a)*path.length>origin.distance(r.fix)*3) path=null;
         }
+        straight=path==null;
         if(path==null){path=new Geo.Path(origin,r.fix);a=0;b=1;}
         travel=Math.abs(b-a)*path.length*40075017*Math.cos(Math.toRadians(origin.lat()));
         ratio=speed*(cadence+7.5)/travel;
@@ -85,7 +127,7 @@ final class Actor {
         }
         if(!moving){position=ride.fix;return;}
         double dt=Math.max(0,now-began)/1000.0;
-        if(!animate || dt>=cadence+7.5){moving=false;position=ride.fix;speed=0;return;}
+        if(!animate || dt>=cadence+7.5){moving=false;position=ride.fix;speed=0;fraction=b;return;}
         double t=Geo.progress(dt,cadence,ratio);
         double f=a+(b-a)*t;
         Geo q=rounded(path,f);
@@ -110,6 +152,11 @@ final class Actor {
     }
     // Look along the wheelbase and smooth the shortest turn in real time.
     void face(Geo.Path shape,double fraction,double direction,long now) {
+        if(rail!=null){
+            track=straight?null:shape;
+            this.fraction=fraction;
+            this.direction=direction;
+        }
         double length=shape.length*40075017*Math.cos(Math.toRadians(position.lat()));
         if(length<.01)return;
         double half=Math.copySign((ride.mode==0?6:10)/length,direction);

@@ -102,17 +102,86 @@ final class Scene {
     private static int shade(int col,int amount){
         return Color.rgb(Color.red(col)*amount/100,Color.green(col)*amount/100,Color.blue(col)*amount/100);
     }
-    void vehicle(Canvas c,Geo position,double heading,int mode,int tint,float density,boolean selected){
+    private void orient(Geo position,double heading){
         x=cam.across(position);y=cam.depth(position);
         right=Math.cos(heading)*cam.cos+Math.sin(heading)*cam.sin;
         forward=Math.sin(heading)*cam.cos-Math.cos(heading)*cam.sin;
-        unit=Math.max(density*.8,Math.min(density*1.65,cam.meter*.46))*(selected?1.35:1);
         double eye=cam.focal*cam.rise-y;
         side=eye*forward-x*right>0?1:-1;
         end=-eye*right-x*forward>0?1:-1;
-        boolean boat=mode==4,rail=mode>0 && !boat;
+    }
+
+    void train(Canvas c,Rail rail,int tint){
+        unit=rail.unit;
+        double w=rail.width/2,l=rail.length/2,h=2.6;
+        int body=rail.suburban?0xff8c3030:rail.regional?0xffcd2436:0xfff8cc17;
+        int band=rail.suburban?0xffedb943:rail.regional?0xffe6ebef:0xff282527;
+        int glass=0xff102034;
+        // Joints sit behind both cars. At a bend their axis connects the two centers.
+        for(int i=1;i<rail.visible;i++){
+            Geo a=rail.centers[i-1],b=rail.centers[i];
+            orient(a.toward(b,.5),Math.atan2(a.x-b.x,b.y-a.y));
+            double half=rail.gap/2+.24, width=w*(rail.articulated?.8:.32);
+            flank(c,side*width,-half,half,.2,h*.85,0xff26282e);
+            deck(c,width,-half,half,h*.85,0xff414651);
+        }
+        for(int j=0;j<rail.visible;j++){
+            int i=rail.order[j];
+            orient(rail.centers[i],rail.headings[i]);
+            double nose=i==0?w*.55:0,tail=i==rail.count-1?w*.55:0;
+            double lo=-l+tail,hi=l-nose;
+            double bevel=end>0?nose:tail;
+            double cabWidth=w-bevel;
+            double eye=cam.focal*cam.rise-y;
+            double lateral=eye*forward-x*right,longitudinal=-eye*right-x*forward;
+            // Each wall shares the exact endpoints of its roof edge.
+            flank(c,side*w,lo,hi,0,h,shade(body,side>0?86:96));
+            flank(c,side*w,lo,hi,0,.54,shade(body,62));
+            flank(c,side*w,lo,hi,.54,.8,band);
+            int bays=Math.max(2,(int)((hi-lo)/(rail.width*.62)));
+            double step=(hi-lo)/bays;
+            for(int k=0;k<bays;k++){
+                double start=lo+(k+.1)*step,stop=start+.8*step;
+                flank(c,side*w,start,stop,1,rail.regional?1.5:2.17,glass);
+                if(rail.regional)flank(c,side*w,start,stop,1.67,2.24,glass);
+            }
+            panel(c,-cabWidth,cabWidth,end*l,0,h,shade(body,80));
+            panel(c,-cabWidth,cabWidth,end*l,.54,.8,band);
+            if(bevel>0){
+                panel(c,-cabWidth*.9,cabWidth*.9,end*l,1,2.28,glass);
+                for(int sign=-1;sign<=1;sign+=2){
+                    panel(c,sign*cabWidth*.58,sign*cabWidth*.9,end*l,.32,.56,end>0?0xffffffe5:0xffff4242);
+                }
+            }
+            for(int f=-1;f<=1;f+=2){
+                double cut=f>0?nose:tail;
+                if(cut==0)continue;
+                for(int r=-1;r<=1;r+=2){
+                    if(r*lateral+f*longitudinal<=unit*(w+l-cut))continue;
+                    vertex(r*w,f*(l-cut),0,true);vertex(r*(w-cut),f*l,0,false);
+                    vertex(r*(w-cut),f*l,h,false);vertex(r*w,f*(l-cut),h,false);
+                    fill(c,shade(body,90));
+                }
+            }
+            vertex(-w,lo,h,true);vertex(-w,hi,h,false);
+            vertex(-w+nose,l,h,false);vertex(w-nose,l,h,false);
+            vertex(w,hi,h,false);vertex(w,lo,h,false);
+            vertex(w-tail,-l,h,false);vertex(-w+tail,-l,h,false);
+            fill(c,rail.suburban?0xffa4a8ae:rail.regional?0xffbfcbda:0xffffdd64);
+            deck(c,w*.45,-l*.22,l*.22,h,0xff8b929b);
+            if(i==0){
+                deck(c,w*.6,hi-.56,hi-.12,h,glass);
+                deck(c,w*.7,lo+.12,lo+.45,h,tint);
+            }
+        }
+    }
+
+    void vehicle(Canvas c,Geo position,double heading,int mode,int tint,float density,boolean selected){
+        orient(position,heading);
+        unit=Math.max(density*.8,Math.min(density*1.65,cam.meter*.46))*(selected?1.35:1);
+        boolean boat=mode==4;
         int body=mode==0?0xffffc420:tint;
-        double w=boat?8:5.6,l=rail?23:17;
+        double w=boat?8:5.6,l=17;
         deck(c,w+1,-l-1,l+1,0,0x64030b19);
         if(boat){
             flank(c,side*w,-l,l,0,4,tint);
@@ -153,6 +222,5 @@ final class Scene {
         flank(c,side*3,-9,4,top,top+1.5,0xff708299);
         panel(c,-3,3,end>0?4:-9,top,top+1.5,0xff95a6b8);
         deck(c,3,-9,4,top+1.5,0xffc7d4e4);
-        if(rail)deck(c,w,-1.3,1.3,top+1.6,0xff435970);
     }
 }

@@ -56,7 +56,7 @@ out=$(mktemp -d)
 sources=(Routivio/{Models,APIModels,RoutingModels,TransitService,EuropeTransit,Drive,PlaceSearch}.swift)
 xcrun swiftc "${sources[@]}" Tests/Coverage/Replay.swift -o "$out/replay" && "$out/replay"
 json=$(find ~/.gradle/caches/modules-2/files-2.1/org.json/json -name '*.jar' | head -1)
-javac -cp "$json" -d "$out" Android/app/src/main/java/app/routivio/{Actor,Camera3D,Geo,Transit}.java Android/tests/CoverageTest.java
+javac -cp "$json" -d "$out" Android/app/src/main/java/app/routivio/{Actor,Camera3D,Geo,Rail,Transit}.java Android/tests/CoverageTest.java
 java -ea -cp "$out:$json" app.routivio.CoverageTest
 ```
 

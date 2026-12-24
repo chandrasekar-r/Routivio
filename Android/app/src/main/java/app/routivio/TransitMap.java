@@ -23,13 +23,14 @@ final class TransitMap extends View {
     private final Matrix transform=new Matrix();
     private Camera3D camera;
     private double lastBearing;
-    private boolean lastTilt;
+    private boolean lastTilt,lastFollowing;
     private Camera3D view(){
         double pixels=scale();
-        if(camera==null || camera.center!=center || lastBearing!=bearing || lastTilt!=tilted ||
+        boolean following=followId!=null;
+        if(camera==null || camera.center!=center || lastBearing!=bearing || lastTilt!=tilted || lastFollowing!=following ||
                 camera.scale!=pixels || camera.cx*2!=getWidth() || camera.cy*2!=getHeight()){
-            camera=new Camera3D(center,pixels,getWidth(),getHeight(),tilted?Math.toRadians(48):0,bearing);
-            lastBearing=bearing;lastTilt=tilted;
+            camera=new Camera3D(center,pixels,getWidth(),getHeight(),tilted?Math.toRadians(following?59:48):0,bearing);
+            lastBearing=bearing;lastTilt=tilted;lastFollowing=following;
         }
         return camera;
     }
@@ -87,6 +88,7 @@ final class TransitMap extends View {
                 double best=30*density;
                 for(Actor v:visible) {
                     double d=Math.hypot(x(v.position)-e.getX(),y(v.position)-e.getY());
+                    if(v.rail!=null)d=Math.min(d,v.rail.hitDistance(camera,e.getX(),e.getY()));
                     if(d<best){nearest=v;best=d;}
                 }
                 if(nearest!=null) host.showVehicle(nearest.ride);
@@ -128,6 +130,16 @@ final class TransitMap extends View {
         zoom=Math.max(5,Math.min(19,zoom+amount));
         if(followId==null)changed();
         else {invalidate();host.viewport();}
+    }
+    void follow(Transit.Ride ride){
+        Actor actor=actors.get(ride.id);
+        if(actor==null)return;
+        host.followGPS=false;
+        followId=ride.id;
+        route=ride.path!=null?ride.path:shapes.get(ride.id);
+        if(tilted && actor.oriented)bearing=actor.heading;
+        if(actor.rail!=null)zoom=Math.max(zoom,17.75);
+        invalidate();
     }
     void showStop(Geo point){go(point);selectedStop=point;}
     void go(Geo point) { selectedStop=null;center=point;zoom=16.25;bearing=0;lineFilter=null;route=null;changed(); }
@@ -218,7 +230,10 @@ final class TransitMap extends View {
             if(v!=tracking)v.sample(now,wall,animate);
             if(v.moving || v.recovering || (r.fix==null && wall<r.end)) moving=true;
             float px=x(v.position),py=y(v.position);
-            if(px>=0 && py>=0 && px<=getWidth() && py<=getHeight())visible.add(v);
+            if(px>=0 && py>=0 && px<=getWidth() && py<=getHeight()){
+                if(v.rail!=null)v.layoutRail(camera,density,shapes.get(r.id));
+                visible.add(v);
+            }
         }
         drawTiles(c);
         if(!scene.cached(camera)){scene.clear();if(tilted && zoom>=15.75)loadCity();}
@@ -237,7 +252,11 @@ final class TransitMap extends View {
         if(shown!=visible.size()){shown=visible.size();post(()->host.count(shown));}
         visible.sort(depthOrder);
         if(tracking!=null && visible.remove(tracking))visible.add(tracking);
-        for(Actor v:visible)scene.vehicle(c,v.position,v.heading,v.ride.mode,COLORS[v.ride.mode],density,v==tracking);
+        for(Actor v:visible){
+            int color=COLORS[v.ride.mode];
+            if(v.rail!=null)scene.train(c,v.rail,color);
+            else scene.vehicle(c,v.position,v.heading,v.ride.mode,color,density,v==tracking);
+        }
         int labelCount=0;
         for(Actor v:visible) {
             float px=x(v.position),py=y(v.position);

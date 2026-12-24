@@ -25,7 +25,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 1. Allow foreground location access, or stay on the Berlin overview. Use **GPS** to return to your position.
 2. Drag to pan, pinch to zoom or twist two fingers to rotate. Tap **2D** or **3D** to switch perspective and reset north. Zoom closer if the header asks you to. **Where to?** opens an as-you-type search dialog: bundled city matches appear immediately, then debounced Android Geocoder addresses biased to the current map view appear after a short pause. Typed queries and results are cached in memory for ten minutes per coarse map area. **Explore cities** stays available at the bottom of the dialog to browse another region without a geocoder.
-3. Tap a vehicle to follow its movement or isolate its line. In 3D, the follow camera eases into turns. Use **Lines** and **Modes** to filter the map. **Settings** includes an animation toggle and a way to clear filters.
+3. Tap a vehicle or any trailing car to follow its movement or isolate its line. In 3D, Follow centers the lead car, tilts the map to 59° and eases into turns. Use **Lines** and **Modes** to filter the map. **Settings** includes an animation toggle and a way to clear filters.
 4. Choose **Nearby** for departures around the map center. Search for a destination to plan transit journeys from the map center. Times use the device time zone.
 
 ## Data and limitations
@@ -40,6 +40,8 @@ The Android preview has no satellite view, dedicated walking or driving directio
 
 Vehicle motion uses the display clock, samples the route ahead and behind the vehicle to steer, and carries speed into the next live report. A delayed Berlin bus report gets 7.5 seconds of gentle braking after the expected update. The bus stops at the last confirmed fix. Estimated trips keep their heading between scheduled segments.
 
+Rail vehicles use individual solid cars with side windows, cab faces and couplings. Berlin profiles include eight-car S-Bahn trains, six- or eight-car U-Bahn trains and five- or seven-section trams. The models approximate typical vehicles, and actual service formations vary. Cars use the same perspective and scale as their spacing. Near a route start, sections appear as enough track becomes available. With a heading but no geometry, the cars line up straight. With neither, the line badge stays visible.
+
 ## Offline geometry and motion checks
 
 Run from the Android directory with JDK 17 and the Android SDK. These tests cover projection, matching, simulated 60/90/120 Hz turns, a 1.26 second interruption and segment changes. They do not measure device frame rates.
@@ -47,9 +49,10 @@ Run from the Android directory with JDK 17 and the Android SDK. These tests cove
 ```sh
 out=$(mktemp -d)
 sdk="$ANDROID_HOME/platforms/android-34/android.jar"
-javac -cp "$sdk" -d "$out" app/src/main/java/app/routivio/{Actor,Buildings,Camera3D,Geo,Transit}.java tests/{Geo,Scene}Test.java
+javac -cp "$sdk" -d "$out" app/src/main/java/app/routivio/{Actor,Buildings,Camera3D,Geo,Rail,Transit}.java tests/{Geo,Scene,Rail}Test.java
 java -ea -cp "$out" app.routivio.GeoTest
 java -ea -cp "$out:$sdk" app.routivio.SceneTest
+java -ea -cp "$out:$sdk" app.routivio.RailTest
 ```
 
 Place-search matching and its LRU/TTL cache are pure Java and need only the JDK. Run them from the Android directory:
