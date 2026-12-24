@@ -113,6 +113,7 @@ final class Motor: UIControl {
                      windows: product == .bus ? 5 : 7, line: bus.line.paint, lead: true)
         }
         badge.text = bus.line.displayName
+        badge.layer.zPosition = 1000
         badge.font = .systemFont(ofSize:11,weight:.heavy)
         badge.textAlignment = .center
         badge.textColor = .white
@@ -160,7 +161,7 @@ final class Motor: UIControl {
             }
             let length = CGFloat(stock.length(of: k))*ppm
             let frontCab = k == 0
-            let rearCab = k == stock.cars-1 && !articulated || (articulated && k == stock.cars-1)
+            let rearCab = k == stock.cars-1
             buildShapedCar(into: body, length: length, width: width, height: height, livery: livery,
                            frontCab: frontCab, rearCab: rearCab, line: line, doubleDeck: product == .regional || product == .express)
         }
@@ -170,62 +171,73 @@ final class Motor: UIControl {
     // the consist, side windows, doors and the livery bands.
     private func buildShapedCar(into body: CATransformLayer, length: CGFloat, width: CGFloat, height: CGFloat,
                                 livery: Livery, frontCab: Bool, rearCab: Bool, line: UIColor, doubleDeck: Bool) {
-        func outline(inset: CGFloat) -> CGPath {
-            let w = width/2 - inset, l = length/2 - inset
-            let taper = min(length*0.22, width*0.75)
-            let nose = width*0.28
-            let path = CGMutablePath()
-            // Front is -y (the direction of travel), matching the old model's cab.
-            let frontInset = frontCab ? nose : 0
-            let rearInset = rearCab ? nose : 0
-            path.move(to: CGPoint(x: -w + frontInset, y: -l))
-            path.addLine(to: CGPoint(x: w - frontInset, y: -l))
-            if frontCab { path.addQuadCurve(to: CGPoint(x: w, y: -l + taper), control: CGPoint(x: w, y: -l)) }
-            else { path.addQuadCurve(to: CGPoint(x: w, y: -l + 1), control: CGPoint(x: w, y: -l)) }
-            path.addLine(to: CGPoint(x: w, y: l - (rearCab ? taper : 1)))
-            if rearCab { path.addQuadCurve(to: CGPoint(x: w - rearInset, y: l), control: CGPoint(x: w, y: l)) }
-            else { path.addQuadCurve(to: CGPoint(x: w - 1, y: l), control: CGPoint(x: w, y: l)) }
-            path.addLine(to: CGPoint(x: -w + rearInset, y: l))
-            if rearCab { path.addQuadCurve(to: CGPoint(x: -w, y: l - taper), control: CGPoint(x: -w, y: l)) }
-            else { path.addQuadCurve(to: CGPoint(x: -w, y: l - 1), control: CGPoint(x: -w, y: l)) }
-            path.addLine(to: CGPoint(x: -w, y: -l + (frontCab ? taper : 1)))
-            if frontCab { path.addQuadCurve(to: CGPoint(x: -w + frontInset, y: -l), control: CGPoint(x: -w, y: -l)) }
-            else { path.addQuadCurve(to: CGPoint(x: -w + 1, y: -l), control: CGPoint(x: -w, y: -l)) }
-            path.closeSubpath()
-            return path
-        }
-        func slab(_ z: CGFloat, _ color: UIColor, inset: CGFloat = 0) -> CAShapeLayer {
-            let shape = CAShapeLayer()
-            shape.bounds = CGRect(x:0,y:0,width:width,height:length)
-            shape.position = CGPoint(x: width/2, y: length/2)
-            var t = CGAffineTransform(translationX: width/2, y: length/2)
-            shape.path = outline(inset: inset).copy(using: &t)
-            shape.position = .zero
-            shape.fillColor = color.cgColor
-            shape.zPosition = z
-            body.addSublayer(shape)
-            return shape
-        }
         func mark(_ parent: CALayer, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: UIColor) {
             let part = CALayer()
             part.frame = CGRect(x:x,y:y,width:w,height:h)
             part.backgroundColor = color.cgColor
             parent.addSublayer(part)
         }
-        // Side walls: stacked thin slabs give the body its height.
-        let steps = 3
-        for i in 0..<steps {
-            let z = height*CGFloat(i)/CGFloat(steps)
-            _ = slab(z, i == 0 ? livery.lower : livery.body)
-        }
-        let roof = slab(height, livery.roof)
-        // Livery band along the lower body, visible on the roof edge and sides.
-        _ = slab(height*0.3, livery.band)
-        _ = slab(height*0.3 + 0.3, livery.body, inset: 0.3)
-
-        // Roof details: window strips on double-deck stock, equipment otherwise,
-        // and a line-colour accent at the cab end of the lead car.
+        // A single clockwise footprint defines both the roof and the vertical
+        // faces. Each cab has two bevels that meet the long sides exactly.
+        let w = width/2, l = length/2
+        let bevel = min(length*0.16, width*0.28)
+        let front = frontCab ? bevel : 0
+        let rear = rearCab ? bevel : 0
+        let footprint = [
+            CGPoint(x:-w+front,y:-l), CGPoint(x:w-front,y:-l),
+            CGPoint(x:w,y:-l+front), CGPoint(x:w,y:l-rear),
+            CGPoint(x:w-rear,y:l), CGPoint(x:-w+rear,y:l),
+            CGPoint(x:-w,y:l-rear), CGPoint(x:-w,y:-l+front)
+        ]
         let glass = UIColor(red:0.06,green:0.11,blue:0.16,alpha:1)
+        for i in footprint.indices {
+            let a = footprint[i], b = footprint[(i+1) % footprint.count]
+            let dx = b.x-a.x, dy = b.y-a.y
+            let span = hypot(dx,dy)
+            guard span > 0 else { continue }
+            let wall = CALayer()
+            wall.bounds = CGRect(x:0,y:0,width:span,height:height)
+            wall.position = CGPoint(x:(a.x+b.x)/2,y:(a.y+b.y)/2)
+            wall.zPosition = height/2
+            wall.backgroundColor = livery.body.cgColor
+            wall.isDoubleSided = false
+            // Local X follows the edge and local Y points up from the track.
+            let along = CATransform3DMakeRotation(atan2(dy,dx),0,0,1)
+            wall.transform = CATransform3DRotate(along,.pi/2,1,0,0)
+            body.addSublayer(wall)
+            mark(wall,0,0,span,height*0.24,livery.lower)
+            mark(wall,0,height*0.24,span,height*0.08,livery.band)
+            if dx == 0 {
+                let bays = max(2,Int(span/(width*0.62)))
+                let step = span/CGFloat(bays)
+                for j in 0..<bays {
+                    let x = step*(CGFloat(j)+0.1)
+                    if doubleDeck {
+                        mark(wall,x,height*0.32,step*0.8,height*0.22,glass)
+                        mark(wall,x,height*0.65,step*0.8,height*0.22,glass)
+                    } else {
+                        mark(wall,x,height*0.42,step*0.8,height*0.42,glass)
+                    }
+                }
+            } else if (i == 0 && frontCab) || (i == 4 && rearCab) {
+                mark(wall,span*0.06,height*0.4,span*0.88,height*0.48,glass)
+                for x in [span*0.08,span*0.74] {
+                    mark(wall,x,height*0.15,span*0.18,height*0.1,i == 0 ? .white : .red)
+                }
+            }
+        }
+        let roof = CAShapeLayer()
+        roof.bounds = CGRect(x:0,y:0,width:width,height:length)
+        roof.position = .zero
+        roof.zPosition = height
+        let outline = CGMutablePath()
+        outline.addLines(between:footprint,transform:CGAffineTransform(translationX:w,y:l))
+        outline.closeSubpath()
+        roof.path = outline
+        roof.fillColor = livery.roof.cgColor
+        body.addSublayer(roof)
+
+        // Keep the roof details legible in the overhead map.
         let usable = length - width*0.9
         let windows = max(2, Int(usable/(width*0.62)))
         let step = usable/CGFloat(windows)
@@ -454,7 +466,7 @@ final class Motor: UIControl {
 
     // `unitScale` is screen points per model point for a true-to-scale consist.
     func place(_ point: CGPoint, camera: MKMapCamera, selected: Bool, cars: [CarPose] = [],
-               offsets: [CGPoint] = [], unitScale: Double = 1) {
+               offsets: [CGPoint] = [], axes: [CGPoint] = [], unitScale: Double = 1) {
         center = point
         // No route, bearing or movement yet: show only the compact line badge.
         let unknown = stock != nil && !headingKnown
@@ -467,7 +479,7 @@ final class Motor: UIControl {
         let angle = heading - camera.heading * .pi/180
         let pitch = camera.pitch * .pi/180
         var scale = (selected ? 1.45 : 1.0)*min(1.15,max(0.6,1300/camera.centerCoordinateDistance))
-        if stock != nil { scale = unitScale*(selected ? 1.25 : 1.0) }
+        if stock != nil { scale = unitScale }
         modelScale = scale
         drawnScale = scale
         if active != selected {
@@ -483,8 +495,20 @@ final class Motor: UIControl {
         lastPitch = pitch
         lastScale = scale
         let tilt = CATransform3DMakeRotation(pitch,1,0,0)
-        let yaw = CATransform3DRotate(tilt,angle,0,0,1)
-        body3D.transform = CATransform3DScale(yaw,scale,scale,scale)
+        let depthPerPoint = tan(pitch)
+        func bodyTransform(_ index: Int, _ rotation: Double) -> CATransform3D {
+            let yaw = CATransform3DRotate(tilt,rotation,0,0,1)
+            var transform = CATransform3DScale(yaw,scale,scale,scale)
+            // Model +Y runs from the front to the rear. Preserve width and
+            // height while matching the projected track along this axis.
+            if axes.indices.contains(index), axes[index].x.isFinite, axes[index].y.isFinite {
+                transform.m21 = axes[index].x
+                transform.m22 = axes[index].y
+                transform.m23 = axes[index].y * depthPerPoint
+            }
+            return transform
+        }
+        body3D.transform = bodyTransform(0, angle)
         badge.frame.origin.y = -3 - 22*scale
         guard carCount > 1 else { return }
         carOffsets = offsets
@@ -503,9 +527,12 @@ final class Motor: UIControl {
             let offset = offsets[k]
             let carAngle = cars[k].angle - camera.heading * .pi/180
             car.position = CGPoint(x: 22 + offset.x, y: 24 + offset.y)
-            let carYaw = CATransform3DRotate(tilt, carAngle, 0, 0, 1)
-            car.transform = CATransform3DScale(carYaw, scale, scale, scale)
+            // Cars lower on the tilted map are closer to the viewer. Draw them
+            // over distant cab ends, even when the tail curves past the lead.
+            car.zPosition = offset.y * depthPerPoint
+            car.transform = bodyTransform(k, carAngle)
             let previous = k == 1 ? CGPoint.zero : offsets[k-1]
+            coupling.zPosition = (previous.y + offset.y)/2 * depthPerPoint
             coupling.position = CGPoint(x: 22 + (previous.x + offset.x)/2, y: 24 + (previous.y + offset.y)/2)
             let joint = atan2(offset.x - previous.x, previous.y - offset.y)
             coupling.setAffineTransform(CGAffineTransform(rotationAngle: joint).scaledBy(x: scale, y: scale))

@@ -16,7 +16,7 @@ struct CitySurface: UIViewRepresentable {
         map.showsUserLocation = !LocationManager.previewCity
         map.showsCompass = false
         map.showsScale = true
-        map.layoutMargins = UIEdgeInsets(top: 80, left: 14, bottom: 212, right: 14)
+        map.layoutMargins = Director.browsingMargins
         map.isRotateEnabled = true
         map.setCamera(MKMapCamera(lookingAtCenter:start ?? .linkedBerlinView,fromDistance:start == nil ? 4200 : LocationManager.initialRange,pitch:48,heading:0),animated:false)
         lens.map = map
@@ -38,6 +38,14 @@ private final class Pin: MKPointAnnotation {
 
 @MainActor
 final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
+    static let browsingMargins = UIEdgeInsets(top:80,left:14,bottom:212,right:14)
+
+    func setFollowMargins(_ following: Bool, on map: MKMapView) {
+        // MapKit centers its camera inside the layout margins. In Follow, that
+        // center must coincide with the fixed vehicle anchor in the view.
+        map.insetsLayoutMarginsFromSafeArea = !following
+        map.layoutMargins = following ? UIEdgeInsets(top:100,left:14,bottom:100,right:14) : Self.browsingMargins
+    }
     let feed: AppViewModel
     weak var map: MKMapView?
     var clock: CADisplayLink?
@@ -143,6 +151,7 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         }
         if focus != feed.followedVehicleID {
             focus = feed.followedVehicleID
+            setFollowMargins(focus != nil, on:map)
             if let id = focus, let motor = motors[id] {
                 fittingUntil = now
                 let camera = MKMapCamera(lookingAtCenter:motor.location.coordinate,fromDistance:560,
@@ -384,20 +393,35 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                     let forward = street.map { Consist.forward(on: $0, at: motor.location, heading: motor.heading) } ?? 1
                     // True to scale: metres to screen points through the local map scale.
                     let near = map.convert(CGPoint(x:projected.x+50,y:projected.y),toCoordinateFrom:map)
-                    let mapPointsPerScreenPoint = MKMapPoint(motor.location.coordinate).distance(to:MKMapPoint(near))/50
+                    // MapKit's distance is already in metres. Only convert to map
+                    // points when sampling the route, never for the body scale.
+                    let metresPerScreenPoint = motor.location.distance(to:MKMapPoint(near))/50
                     let mapPointsPerMetre = MKMapPointsPerMeterAtLatitude(motor.location.coordinate.latitude)
-                    let screenPointsPerMetre = mapPointsPerMetre/max(mapPointsPerScreenPoint, 1e-9)
+                    guard metresPerScreenPoint.isFinite, metresPerScreenPoint > 0 else { continue }
+                    let screenPointsPerMetre = 1/metresPerScreenPoint
                     let magnify = Consist.magnification(carPoints: stock.carLength*screenPointsPerMetre,
                                                         widthPoints: stock.width*screenPointsPerMetre)
                     let unit = screenPointsPerMetre*magnify/Double(Motor.pointsPerMetre)
-                    let offsetsMetres = (0..<stock.cars).map { stock.offset(of: $0)*mapPointsPerMetre*magnify }
+                    let routeUnit = mapPointsPerMetre*magnify
+                    let routeOffsets = (0..<stock.cars).map { stock.offset(of: $0)*routeUnit }
                     let cars = Consist.poses(lead: motor.location, heading: motor.heading, street: street,
-                                             forward: forward, offsets: offsetsMetres)
+                                             forward: forward, offsets: routeOffsets)
                     let offsets = cars.map { car -> CGPoint in
                         let p = map.convert(car.point.coordinate,toPointTo:map)
                         return CGPoint(x:p.x-projected.x,y:p.y-projected.y)
                     }
-                    motor.place(pixel,camera:camera,selected:labelPriority == id,cars:cars,offsets:offsets,unitScale:unit)
+                    // A pitched camera stretches nearby cars more than the lead.
+                    // Project each car's own axis so its length follows that perspective.
+                    let axes = cars.enumerated().map { k, car -> CGPoint in
+                        let length = stock.length(of:k)
+                        let half = length*routeUnit/2
+                        let dx = sin(car.angle)*half, dy = -cos(car.angle)*half
+                        let front = map.convert(MKMapPoint(x:car.point.x+dx,y:car.point.y+dy).coordinate,toPointTo:map)
+                        let rear = map.convert(MKMapPoint(x:car.point.x-dx,y:car.point.y-dy).coordinate,toPointTo:map)
+                        let modelLength = length*Motor.pointsPerMetre
+                        return CGPoint(x:(rear.x-front.x)/modelLength,y:(rear.y-front.y)/modelLength)
+                    }
+                    motor.place(pixel,camera:camera,selected:labelPriority == id,cars:cars,offsets:offsets,axes:axes,unitScale:unit)
                 } else {
                     motor.place(pixel,camera:camera,selected:labelPriority == id)
                 }
