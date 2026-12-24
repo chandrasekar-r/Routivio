@@ -1,10 +1,59 @@
 import MapKit
 
+
+// Operator liveries. Body colours follow the real fleets: BVG yellow for U-Bahn
+// and trams, S-Bahn Berlin red with an ochre band, DB Regio red for regional trains.
+struct Livery {
+    var body: UIColor
+    var lower: UIColor
+    var band: UIColor
+    var roof: UIColor
+    var roofDetail: UIColor
+
+    static func of(_ product: TransitProduct, berlin: Bool) -> Livery {
+        let yellow = UIColor(red: 0.97, green: 0.80, blue: 0.09, alpha: 1)
+        switch product {
+        case .suburban where berlin:
+            // S-Bahn Berlin: bordeaux red body, ochre band.
+            return Livery(body: UIColor(red: 0.55, green: 0.11, blue: 0.19, alpha: 1),
+                          lower: UIColor(red: 0.40, green: 0.08, blue: 0.14, alpha: 1),
+                          band: UIColor(red: 0.86, green: 0.66, blue: 0.25, alpha: 1),
+                          roof: UIColor(white: 0.62, alpha: 1), roofDetail: UIColor(white: 0.5, alpha: 1))
+        case .regional, .express:
+            // DB Regio traffic red.
+            return Livery(body: UIColor(red: 0.80, green: 0.07, blue: 0.12, alpha: 1),
+                          lower: UIColor(white: 0.55, alpha: 1),
+                          band: UIColor(white: 0.88, alpha: 1),
+                          roof: UIColor(white: 0.72, alpha: 1), roofDetail: UIColor(white: 0.58, alpha: 1))
+        default:
+            return Livery(body: yellow, lower: UIColor(red: 0.70, green: 0.56, blue: 0.05, alpha: 1),
+                          band: UIColor(white: 0.12, alpha: 1), roof: UIColor(red: 0.93, green: 0.80, blue: 0.30, alpha: 1),
+                          roofDetail: UIColor(white: 0.55, alpha: 1))
+        }
+    }
+}
+
 // The five planes live in one Core Animation 3D transform. The compositor
 // rotates the finished surfaces without redrawing a mesh for each tick.
 final class Motor: UIControl {
     let body3D = CATransformLayer()
     let badge = UILabel()
+    // Trailing cars of a train or tram, lead excluded. Empty for buses and ferries.
+    private var trailers: [CATransformLayer] = []
+    private var couplings: [CALayer] = []
+    private var carAngles: [Double] = []
+    private var carOffsets: [CGPoint] = []
+    private var shownCars = 0
+    let carCount: Int
+    let product: TransitProduct
+    // Real dimensions for this line's rolling stock; nil for buses and ferries.
+    let stock: RollingStock?
+    // Screen points per model point actually drawn, including true-to-scale sizing.
+    private var drawnScale = 1.0
+    private var lastDrawnScale = Double.infinity
+    // Last route the vehicle was matched to. A straight fallback lane between
+    // two fixes is not a route, so the consist keeps following the real track.
+    private var track: Street?
     var fix: Coordinate
     var route: [Coordinate]
     var road: Street
@@ -26,6 +75,9 @@ final class Motor: UIControl {
         route = bus.movementPath
         road = Street(route)
         stamp = now
+        product = bus.line.product
+        stock = RollingStock.stock(for: product, line: bus.line.name, berlin: bus.coordinate.inBerlin)
+        carCount = stock?.cars ?? 1
         super.init(frame:CGRect(x:0,y:0,width:44,height:48))
         if let s = road.match(location) {
             let p = road.point(s-55), q = road.point(s+55)
@@ -35,57 +87,22 @@ final class Motor: UIControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = bus.line.displayName + ", " + bus.direction
-        let product = bus.line.product
-        let length: CGFloat = product == .bus ? 31 : product == .ferry ? 29 : 40
-        let width: CGFloat = product == .ferry ? 17 : 12
-        let height: CGFloat = 12
-        let paint: UIColor
-        switch product {
-        case .suburban: paint = .systemRed
-        case .ferry: paint = .systemTeal
-        case .express,.regional: paint = .systemGray5
-        default: paint = UIColor(red:1,green:0.76,blue:0.03,alpha:1)
-        }
+        let product = self.product
+        if road.nodes.count > 1 { track = road }
         body3D.position = CGPoint(x:22,y:24)
         layer.addSublayer(body3D)
-        func panel(_ w: CGFloat,_ h: CGFloat,_ x: CGFloat,_ y: CGFloat,_ z: CGFloat,
-                   _ ax: CGFloat,_ ay: CGFloat,_ color: UIColor) -> CALayer {
-            let face = CALayer()
-            face.bounds = CGRect(x:0,y:0,width:w,height:h)
-            face.position = CGPoint(x:x,y:y)
-            face.zPosition = z
-            face.transform = ax == 0 && ay == 0 ? CATransform3DIdentity : CATransform3DMakeRotation(.pi/2,ax,ay,0)
-            face.backgroundColor = color.cgColor
-            face.cornerRadius = 1
-            body3D.addSublayer(face)
-            return face
+        if let stock {
+            // True proportions: model units are metres times `pointsPerMetre`, with
+            // the reference width of the old model (12 pt) kept for a 2.4 m body.
+            let livery = Livery.of(product, berlin: bus.coordinate.inBerlin)
+            buildStock(stock, livery: livery, line: bus.line.paint)
+        } else {
+            let length: CGFloat = product == .bus ? 31 : product == .ferry ? 29 : 40
+            let width: CGFloat = product == .ferry ? 17 : 12
+            let paint: UIColor = product == .ferry ? .systemTeal : UIColor(red:1,green:0.76,blue:0.03,alpha:1)
+            buildCar(into: body3D, length: length, width: width, height: 12, paint: paint,
+                     windows: product == .bus ? 5 : 7, line: bus.line.paint, lead: true)
         }
-        func mark(_ face: CALayer,_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ h: CGFloat,_ color: UIColor) {
-            let part = CALayer()
-            part.frame = CGRect(x:x,y:y,width:w,height:h)
-            part.backgroundColor = color.cgColor
-            part.cornerRadius = 0.6
-            face.addSublayer(part)
-        }
-        let glass = UIColor(red:0.05,green:0.12,blue:0.18,alpha:1)
-        for sign: CGFloat in [-1,1] {
-            let side = panel(height,length,sign*width/2,0,height/2,0,sign,paint)
-            let count = product == .bus ? 5 : 7
-            let step = (length-2)/CGFloat(count)
-            for i in 0..<count {
-                mark(side,sign == 1 ? 2 : 4,1+CGFloat(i)*step,6,step-0.8,glass)
-            }
-            let cab = panel(width,height,0,sign*length/2,height/2,-sign,0,paint)
-            mark(cab,1,sign < 0 ? 1 : 5,width-2,6,glass)
-            for x in [CGFloat(1),width-4] { mark(cab,x,sign < 0 ? 9 : 1,3,2,sign < 0 ? .white : .red) }
-        }
-        let top = panel(width,length,0,0,height,0,0,UIColor(white:0.91,alpha:1))
-        top.transform = CATransform3DIdentity
-        mark(top,0,0,width,5,paint)
-        mark(top,2,1,width-4,2,glass)
-        mark(top,2,9,width-4,length/3,.lightGray)
-        for offset in [CGFloat(11),14,17] { mark(top,3,offset,width-6,1,.gray) }
-        mark(top,1,length-4,width-2,3,bus.line.paint)
         badge.text = bus.line.displayName
         badge.font = .systemFont(ofSize:11,weight:.heavy)
         badge.textAlignment = .center
@@ -100,6 +117,175 @@ final class Motor: UIControl {
         addSubview(badge)
     }
     required init?(coder: NSCoder) { nil }
+
+
+    // Model points per metre for consists.
+    static let pointsPerMetre: CGFloat = 5
+
+    private func buildStock(_ stock: RollingStock, livery: Livery, line: UIColor) {
+        let ppm = Self.pointsPerMetre
+        let width = CGFloat(stock.width)*ppm
+        let height: CGFloat = 2.6*ppm
+        let articulated = stock.joint == .articulation
+        for k in 0..<stock.cars {
+            let body: CATransformLayer
+            if k == 0 {
+                body = body3D
+            } else {
+                body = CATransformLayer()
+                body.position = CGPoint(x:22,y:24)
+                body.isHidden = true
+                layer.insertSublayer(body, below: body3D)
+                trailers.append(body)
+                let coupling = CALayer()
+                // Articulation bellows are dark and nearly as wide as the body;
+                // couplings between separate cars are narrower bars.
+                coupling.backgroundColor = UIColor(white: articulated ? 0.22 : 0.14, alpha: 1).cgColor
+                let cw = articulated ? width*0.82 : width*0.3
+                coupling.bounds = CGRect(x:0,y:0,width:cw,height:CGFloat(stock.gap)*ppm + (articulated ? 0.6 : 1.2))
+                coupling.cornerRadius = articulated ? 0.5 : 1
+                coupling.position = CGPoint(x:22,y:24)
+                coupling.isHidden = true
+                layer.insertSublayer(coupling, below: body)
+                couplings.append(coupling)
+            }
+            let length = CGFloat(stock.length(of: k))*ppm
+            let frontCab = k == 0
+            let rearCab = k == stock.cars-1 && !articulated || (articulated && k == stock.cars-1)
+            buildShapedCar(into: body, length: length, width: width, height: height, livery: livery,
+                           frontCab: frontCab, rearCab: rearCab, line: line, doubleDeck: product == .regional || product == .express)
+        }
+    }
+
+    // One car in model units, with tapered cab ends where the car leads or ends
+    // the consist, side windows, doors and the livery bands.
+    private func buildShapedCar(into body: CATransformLayer, length: CGFloat, width: CGFloat, height: CGFloat,
+                                livery: Livery, frontCab: Bool, rearCab: Bool, line: UIColor, doubleDeck: Bool) {
+        func outline(inset: CGFloat) -> CGPath {
+            let w = width/2 - inset, l = length/2 - inset
+            let taper = min(length*0.22, width*0.75)
+            let nose = width*0.28
+            let path = CGMutablePath()
+            // Front is -y (the direction of travel), matching the old model's cab.
+            let frontInset = frontCab ? nose : 0
+            let rearInset = rearCab ? nose : 0
+            path.move(to: CGPoint(x: -w + frontInset, y: -l))
+            path.addLine(to: CGPoint(x: w - frontInset, y: -l))
+            if frontCab { path.addQuadCurve(to: CGPoint(x: w, y: -l + taper), control: CGPoint(x: w, y: -l)) }
+            else { path.addQuadCurve(to: CGPoint(x: w, y: -l + 1), control: CGPoint(x: w, y: -l)) }
+            path.addLine(to: CGPoint(x: w, y: l - (rearCab ? taper : 1)))
+            if rearCab { path.addQuadCurve(to: CGPoint(x: w - rearInset, y: l), control: CGPoint(x: w, y: l)) }
+            else { path.addQuadCurve(to: CGPoint(x: w - 1, y: l), control: CGPoint(x: w, y: l)) }
+            path.addLine(to: CGPoint(x: -w + rearInset, y: l))
+            if rearCab { path.addQuadCurve(to: CGPoint(x: -w, y: l - taper), control: CGPoint(x: -w, y: l)) }
+            else { path.addQuadCurve(to: CGPoint(x: -w, y: l - 1), control: CGPoint(x: -w, y: l)) }
+            path.addLine(to: CGPoint(x: -w, y: -l + (frontCab ? taper : 1)))
+            if frontCab { path.addQuadCurve(to: CGPoint(x: -w + frontInset, y: -l), control: CGPoint(x: -w, y: -l)) }
+            else { path.addQuadCurve(to: CGPoint(x: -w + 1, y: -l), control: CGPoint(x: -w, y: -l)) }
+            path.closeSubpath()
+            return path
+        }
+        func slab(_ z: CGFloat, _ color: UIColor, inset: CGFloat = 0) -> CAShapeLayer {
+            let shape = CAShapeLayer()
+            shape.bounds = CGRect(x:0,y:0,width:width,height:length)
+            shape.position = CGPoint(x: width/2, y: length/2)
+            var t = CGAffineTransform(translationX: width/2, y: length/2)
+            shape.path = outline(inset: inset).copy(using: &t)
+            shape.position = .zero
+            shape.fillColor = color.cgColor
+            shape.zPosition = z
+            body.addSublayer(shape)
+            return shape
+        }
+        func mark(_ parent: CALayer, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: UIColor) {
+            let part = CALayer()
+            part.frame = CGRect(x:x,y:y,width:w,height:h)
+            part.backgroundColor = color.cgColor
+            parent.addSublayer(part)
+        }
+        // Side walls: stacked thin slabs give the body its height.
+        let steps = 3
+        for i in 0..<steps {
+            let z = height*CGFloat(i)/CGFloat(steps)
+            _ = slab(z, i == 0 ? livery.lower : livery.body)
+        }
+        let roof = slab(height, livery.roof)
+        // Livery band along the lower body, visible on the roof edge and sides.
+        _ = slab(height*0.3, livery.band)
+        _ = slab(height*0.3 + 0.3, livery.body, inset: 0.3)
+
+        // Roof details: window strips on double-deck stock, equipment otherwise,
+        // and a line-colour accent at the cab end of the lead car.
+        let glass = UIColor(red:0.06,green:0.11,blue:0.16,alpha:1)
+        let usable = length - width*0.9
+        let windows = max(2, Int(usable/(width*0.62)))
+        let step = usable/CGFloat(windows)
+        for side: CGFloat in [-1, 1] {
+            for i in 0..<windows {
+                let y = length/2 - usable/2 + CGFloat(i)*step + step*0.18
+                let x = side < 0 ? width*0.08 : width*0.78
+                mark(roof, x, y, width*0.14, step*0.62, glass)
+            }
+        }
+        if doubleDeck {
+            for i in 0..<windows {
+                let y = length/2 - usable/2 + CGFloat(i)*step + step*0.18
+                mark(roof, width*0.3, y, width*0.4, step*0.62, glass.withAlphaComponent(0.8))
+            }
+        } else {
+            mark(roof, width*0.32, length*0.42, width*0.36, length*0.16, livery.roofDetail)
+        }
+        if frontCab {
+            // Windscreen at the leading cab.
+            mark(roof, width*0.2, width*0.32, width*0.6, width*0.2, glass)
+            mark(roof, width*0.12, length - width*0.3, width*0.76, width*0.16, line)
+        }
+        if rearCab && !frontCab {
+            mark(roof, width*0.2, length - width*0.52, width*0.6, width*0.2, glass)
+        }
+    }
+
+    // Builds one 3D box car (roof, sides, cabs) inside `body`, used for buses and ferries.
+    private func buildCar(into body: CATransformLayer, length: CGFloat, width: CGFloat, height: CGFloat,
+                          paint: UIColor, windows: Int, line: UIColor, lead: Bool) {
+        func panel(_ w: CGFloat,_ h: CGFloat,_ x: CGFloat,_ y: CGFloat,_ z: CGFloat,
+                   _ ax: CGFloat,_ ay: CGFloat,_ color: UIColor) -> CALayer {
+            let face = CALayer()
+            face.bounds = CGRect(x:0,y:0,width:w,height:h)
+            face.position = CGPoint(x:x,y:y)
+            face.zPosition = z
+            face.transform = ax == 0 && ay == 0 ? CATransform3DIdentity : CATransform3DMakeRotation(.pi/2,ax,ay,0)
+            face.backgroundColor = color.cgColor
+            face.cornerRadius = 1
+            body.addSublayer(face)
+            return face
+        }
+        func mark(_ face: CALayer,_ x: CGFloat,_ y: CGFloat,_ w: CGFloat,_ h: CGFloat,_ color: UIColor) {
+            let part = CALayer()
+            part.frame = CGRect(x:x,y:y,width:w,height:h)
+            part.backgroundColor = color.cgColor
+            part.cornerRadius = 0.6
+            face.addSublayer(part)
+        }
+        let glass = UIColor(red:0.05,green:0.12,blue:0.18,alpha:1)
+        for sign: CGFloat in [-1,1] {
+            let side = panel(height,length,sign*width/2,0,height/2,0,sign,paint)
+            let step = (length-2)/CGFloat(windows)
+            for i in 0..<windows {
+                mark(side,sign == 1 ? 2 : 4,1+CGFloat(i)*step,6,step-0.8,glass)
+            }
+            let cab = panel(width,height,0,sign*length/2,height/2,-sign,0,paint)
+            mark(cab,1,sign < 0 ? 1 : 5,width-2,6,glass)
+            for x in [CGFloat(1),width-4] { mark(cab,x,sign < 0 ? 9 : 1,3,2,sign < 0 ? .white : .red) }
+        }
+        let top = panel(width,length,0,0,height,0,0,UIColor(white:0.91,alpha:1))
+        top.transform = CATransform3DIdentity
+        mark(top,0,0,width,5,paint)
+        mark(top,2,1,width-4,2,glass)
+        mark(top,2,9,width-4,length/3,.lightGray)
+        for offset in [CGFloat(11),14,17] { mark(top,3,offset,width-6,1,.gray) }
+        mark(top,1,length-4,width-2,3,line)
+    }
 
     // A timetable segment has both endpoints and times on its first update.
     // Advance immediately, but never project beyond the stop or a missed poll.
@@ -134,6 +320,7 @@ final class Motor: UIControl {
         if v.movementPath != route {
             route = v.movementPath
             road = Street(route)
+            if road.nodes.count > 1 { track = road }
             if drive == nil, let s = road.match(location) {
                 let a = road.point(s-60), b = road.point(s+60)
                 let delta = atan2(b.x-a.x,a.y-b.y)-heading
@@ -230,17 +417,36 @@ final class Motor: UIControl {
         }
     }
 
-    func place(_ point: CGPoint, camera: MKMapCamera, selected: Bool) {
+    // The route used to lay out trailing cars, if the lead is still on it.
+    var consistStreet: Street? {
+        guard carCount > 1 else { return nil }
+        if road.nodes.count > 1, road.match(location) != nil { return road }
+        if let track, track.match(location) != nil { return track }
+        return nil
+    }
+
+    // Model points to screen points at the current camera distance.
+    private(set) var modelScale = 1.0
+
+    // `unitScale` is screen points per model point for a true-to-scale consist.
+    func place(_ point: CGPoint, camera: MKMapCamera, selected: Bool, cars: [CarPose] = [],
+               offsets: [CGPoint] = [], unitScale: Double = 1) {
         center = point
         let angle = heading - camera.heading * .pi/180
         let pitch = camera.pitch * .pi/180
-        let scale = (selected ? 1.45 : 1.0)*min(1.15,max(0.6,1300/camera.centerCoordinateDistance))
+        var scale = (selected ? 1.45 : 1.0)*min(1.15,max(0.6,1300/camera.centerCoordinateDistance))
+        if stock != nil { scale = unitScale*(selected ? 1.25 : 1.0) }
+        modelScale = scale
+        drawnScale = scale
         if active != selected {
             active = selected
             layer.zPosition = selected ? 3 : 0
             badge.layer.borderWidth = selected ? 3 : 2
         }
-        guard abs(lastRotation-angle)>0.001 || lastPitch != pitch || lastScale != scale else { return }
+        let moved = carCount > 1 && (offsets != carOffsets || cars.map(\.angle) != carAngles)
+        guard moved || abs(lastRotation-angle)>0.001 || lastPitch != pitch || lastScale != scale
+                || abs(lastDrawnScale-scale) > 0.001 else { return }
+        lastDrawnScale = scale
         lastRotation = angle
         lastPitch = pitch
         lastScale = scale
@@ -248,5 +454,41 @@ final class Motor: UIControl {
         let yaw = CATransform3DRotate(tilt,angle,0,0,1)
         body3D.transform = CATransform3DScale(yaw,scale,scale,scale)
         badge.frame.origin.y = -3 - 22*scale
+        guard carCount > 1 else { return }
+        carOffsets = offsets
+        carAngles = cars.map(\.angle)
+        shownCars = 1
+        for i in trailers.indices {
+            let k = i+1
+            let car = trailers[i], coupling = couplings[i]
+            // Hide cars that were clamped onto the route end on top of another car.
+            var show = k < cars.count && k < offsets.count
+            if show && cars[k].clamped && cars[k].point.distance(to: cars[k-1].point) < 1e-6 { show = false }
+            if car.isHidden == show { car.isHidden = !show }
+            if coupling.isHidden == show { coupling.isHidden = !show }
+            guard show else { continue }
+            shownCars += 1
+            let offset = offsets[k]
+            let carAngle = cars[k].angle - camera.heading * .pi/180
+            car.position = CGPoint(x: 22 + offset.x, y: 24 + offset.y)
+            let carYaw = CATransform3DRotate(tilt, carAngle, 0, 0, 1)
+            car.transform = CATransform3DScale(carYaw, scale, scale, scale)
+            let previous = k == 1 ? CGPoint.zero : offsets[k-1]
+            coupling.position = CGPoint(x: 22 + (previous.x + offset.x)/2, y: 24 + (previous.y + offset.y)/2)
+            let joint = atan2(offset.x - previous.x, previous.y - offset.y)
+            coupling.setAffineTransform(CGAffineTransform(rotationAngle: joint).scaledBy(x: scale, y: scale))
+        }
+    }
+
+    // Trailing cars extend beyond the control's bounds; keep them tappable.
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        if super.point(inside: point, with: event) { return true }
+        guard carCount > 1 else { return false }
+        let reach = CGFloat((stock?.carLength ?? 3) * Double(Self.pointsPerMetre) * modelScale) * 0.5 + 6
+        for (i, offset) in carOffsets.enumerated() where i > 0 && i < shownCars {
+            let c = CGPoint(x: 22 + offset.x, y: 24 + offset.y)
+            if hypot(point.x - c.x, point.y - c.y) <= reach { return true }
+        }
+        return false
     }
 }

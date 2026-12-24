@@ -34,13 +34,14 @@ These are standalone Swift programs. The Xcode scheme has no XCTest target. The 
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 out=$(mktemp -d)
 sources=(Routivio/{Models,APIModels,RoutingModels,TransitService,EuropeTransit,Drive}.swift)
-for test in RadarFailover BusMotion; do
+for test in RadarFailover BusMotion Compartments; do
   xcrun swiftc "${sources[@]}" "Tests/$test.swift" -o "$out/$test" && "$out/$test" || break
 done
 ```
 
 - **RadarFailover** substitutes local HTTP responses to exercise errors, cancellation, stale data, cooldown, recovery and valid empty results.
 - **BusMotion** samples the motion curve at 60 Hz with different reporting intervals and initial speeds. It checks continued movement through a delayed report and a stop at the confirmed endpoint.
+- **Compartments** checks car counts per mode, that trailing cars stay on a curved route at even spacing, clamp at the route start, and fall back to a straight line behind the heading without a route.
 
 ## Optional network check
 
