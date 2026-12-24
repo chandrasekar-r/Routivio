@@ -1,6 +1,11 @@
 // Standalone MapKit test for multi-car consists. See BUILD_ON_MAC.md.
 import MapKit
 @main struct Compartments {
+    // MKMapPoint.distance(to:) returns meters, but route offsets use map points.
+    static func mapDistance(_ a: MKMapPoint, _ b: MKMapPoint) -> Double {
+        hypot(a.x - b.x, a.y - b.y)
+    }
+
     static func distanceToLine(_ p: MKMapPoint, _ street: Street) -> Double {
         var best = Double.infinity
         for i in 1..<street.nodes.count {
@@ -55,7 +60,7 @@ import MapKit
         precondition(forward == 1)
         let cars = Consist.poses(lead: lead, heading: heading, street: street, forward: forward, offsets: spacing)
         precondition(cars.count == 6)
-        precondition(cars[0].point.distance(to: lead) < 0.001)
+        precondition(mapDistance(cars[0].point, lead) < 0.001)
         for (k, car) in cars.enumerated() {
             precondition(distanceToLine(car.point, street) < 0.01, "car \(k) left the route")
             precondition(!car.clamped)
@@ -76,12 +81,17 @@ import MapKit
         precondition(street.match(back[2].point)! > leadS)
 
         // Route ends: cars beyond the start clamp to the first node and stay on the line.
-        let nearStart = street.point(spacing[1] * 0.5)
-        let clamped = Consist.poses(lead: nearStart, heading: .pi/2, street: street, forward: 1, offsets: spacing)
-        precondition(!clamped[1].clamped && clamped[2].clamped && clamped[5].clamped)
-        for car in clamped.dropFirst(2) {
-            precondition(car.point.distance(to: street.point(0)) < 0.001)
-            precondition(distanceToLine(car.point, street) < 0.01)
+        for (spaces, firstClamped) in [(0.5, 1), (1.5, 2)] {
+            let startS = spacing[1] * spaces
+            let clamped = Consist.poses(lead: street.point(startS), heading: .pi/2,
+                                        street: street, forward: 1, offsets: spacing)
+            precondition(clamped.count == spacing.count)
+            for (k, car) in clamped.enumerated() {
+                precondition(car.clamped == (k >= firstClamped))
+                let expected = street.point(max(0, startS - spacing[k]))
+                precondition(mapDistance(car.point, expected) < 0.001)
+                precondition(distanceToLine(car.point, street) < 0.01)
+            }
         }
 
         // Radar fix only: no route, cars line up straight behind the heading at the real spacing.
@@ -90,12 +100,12 @@ import MapKit
         let straight = Consist.poses(lead: fix, heading: .pi/4, street: nil, forward: 1, offsets: tramOffsets)
         precondition(straight.count == 7)
         for k in 1..<7 {
-            let d = straight[k].point.distance(to: straight[k-1].point)
+            let d = mapDistance(straight[k].point, straight[k-1].point)
             precondition(abs(d - (tramOffsets[k]-tramOffsets[k-1])) < 0.01)
             precondition(straight[k].angle == .pi/4)
         }
         let noRoute = Consist.poses(lead: fix, heading: 1, street: Street([]), forward: 1, offsets: tramOffsets)
-        precondition(abs(noRoute[6].point.distance(to: fix) - tramOffsets[6]) < 0.01)
+        precondition(abs(mapDistance(noRoute[6].point, fix) - tramOffsets[6]) < 0.01)
         // Heading of a vehicle that has not moved comes from the track tangent towards its destination.
         let eastward = Consist.tangent(street, at: street.match(street.point(leadS))!, towards: Coordinate(latitude: 52.5230, longitude: 13.4100))
         precondition(eastward != nil && abs(eastward! - 0) < 0.05, "destination north of the corner means heading north")
