@@ -164,7 +164,7 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                 if self?.feed.followedVehicleID == id { self?.feed.followedVehicleID = nil }
             }
         }
-        let nearby = feed.showsNearbyStops ? feed.nearbyStops : []
+        let nearby = feed.showsNearbyStops ? feed.mapNearbyStops : []
         if nearby != stops || destination != plan.selectedPlace || currentRoute != plan.activeRoute {
             stops = nearby
             destination = plan.selectedPlace
@@ -200,6 +200,22 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         p.coordinate = coordinate.clCoordinate
         map?.addAnnotation(p)
     }
+    func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+        guard let pin = annotation as? Pin, let stop = pin.stop else { return nil }
+        let reuse = "NearbyTransitStop"
+        let marker = mapView.dequeueReusableAnnotationView(withIdentifier: reuse) as? MKMarkerAnnotationView
+            ?? MKMarkerAnnotationView(annotation: pin, reuseIdentifier: reuse)
+        marker.annotation = pin
+        marker.markerTintColor = UIColor(red: 0.76, green: 0.98, blue: 0.20, alpha: 1)
+        marker.glyphTintColor = UIColor(red: 0.03, green: 0.07, blue: 0.14, alpha: 1)
+        marker.glyphImage = UIImage(systemName: stop.products.contains(.bus) ? "bus.fill" : "mappin")
+        marker.titleVisibility = .adaptive
+        marker.displayPriority = .defaultHigh
+        marker.canShowCallout = false
+        marker.accessibilityLabel = stop.name
+        return marker
+    }
+
     func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
         guard let pin = view.annotation as? Pin, let stop = pin.stop else { return }
         mapView.deselectAnnotation(pin,animated:false)

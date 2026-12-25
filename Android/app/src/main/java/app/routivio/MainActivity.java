@@ -43,6 +43,37 @@ public final class MainActivity extends Activity implements LocationListener {
     LocationManager gps;
     TransitMap map;
     TextView title,status,weather;
+    private Geo gpsStopsAnchor;
+    private long gpsStopsRequestedAt;
+    private Future<?> gpsStopsRequest;
+    private int gpsStopsGeneration;
+
+    private void loadGpsStops(Geo fix) {
+        if (!active || !fix.validTransitPoint()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (gpsStopsAnchor != null && gpsStopsAnchor.meters(fix) < 300
+                && now - gpsStopsRequestedAt < 120000) return;
+        if (gpsStopsAnchor != null && gpsStopsAnchor.meters(fix) >= 300) map.showGpsStops(Collections.emptyList());
+        gpsStopsAnchor = fix;
+        gpsStopsRequestedAt = now;
+        int request = ++gpsStopsGeneration;
+        if (gpsStopsRequest != null) gpsStopsRequest.cancel(true);
+        gpsStopsRequest = work.submit(() -> {
+            try {
+                List<Boards.Stop> stops = new ArrayList<>(Boards.stops(fix, getAssets()::open));
+                stops.sort(Comparator.comparingDouble(stop -> fix.meters(stop.place)));
+                List<Boards.Stop> nearest = stops.subList(0, Math.min(12, stops.size()));
+                ui.post(() -> {
+                    if (active && request == gpsStopsGeneration) map.showGpsStops(nearest);
+                });
+            } catch (Exception failure) {
+                ui.post(() -> {
+                    if (active && request == gpsStopsGeneration) gpsStopsRequestedAt -= 90000;
+                });
+            }
+        });
+    }
+
     boolean followGPS=true;
     private boolean active;
     private final Map<String,Long> shapeRetry=new HashMap<>();
@@ -183,6 +214,9 @@ public final class MainActivity extends Activity implements LocationListener {
     @Override protected void onStart(){super.onStart();active=true;subscribe();viewport();ui.post(journeyClock);}
     @Override protected void onStop(){
         ui.removeCallbacks(journeyClock);
+        ++gpsStopsGeneration;
+        if (gpsStopsRequest != null) gpsStopsRequest.cancel(true);
+        gpsStopsRequestedAt = -120000;
         active=false;generation++;areaGeneration++;lastArea=null;
         ui.removeCallbacks(refresh);ui.removeCallbacks(local);
         if(pending!=null)pending.cancel(true);
@@ -207,7 +241,7 @@ public final class MainActivity extends Activity implements LocationListener {
     private void locate(){
         followGPS=true;map.followId=null;
         if(!hasLocation())requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},1);
-        else if(map.gps!=null){map.go(map.gps);followGPS=true;}
+        else if(map.gps!=null){map.go(map.gps);followGPS=true;loadGpsStops(map.gps);}
         else {subscribe();toast("Waiting for location");}
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
@@ -217,7 +251,10 @@ public final class MainActivity extends Activity implements LocationListener {
     @Override public void onLocationChanged(Location location){
         if(!active)return;
         map.gps=Geo.at(location.getLatitude(),location.getLongitude());
-        if(followGPS && map.center.meters(map.gps)>15){map.center=map.gps;viewport();}
+        if (followGPS) {
+            loadGpsStops(map.gps);
+            if (map.center.meters(map.gps) > 15) { map.center=map.gps; viewport(); }
+        }
         map.invalidate();
     }
     @Override public void onStatusChanged(String provider,int s,Bundle b){}
@@ -781,7 +818,7 @@ public final class MainActivity extends Activity implements LocationListener {
         });
     }
 
-    private void openStop(Boards.Stop s) {
+    void openStop(Boards.Stop s) {
                 if(s.mapped!=null){
                     boolean gt=s.id.startsWith("local:freqGT"),ec=s.id.startsWith("local:freqEC"),airport=s.id.startsWith("local:air");
                     String credit=gt?"AhíViene · Municipalidad de Guatemala (DMU / DIGM)":ec?"Morlaco · Cuenca en Datos · noncommercial":

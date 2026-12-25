@@ -42,6 +42,12 @@ final class TransitMap extends View {
     String lineFilter;
     String followId;
     Geo.Path route;
+    private List<Boards.Stop> gpsStops = Collections.emptyList();
+
+    void showGpsStops(List<Boards.Stop> stops) {
+        gpsStops = new ArrayList<>(stops);
+        invalidate();
+    }
     private String nextRideID;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Paint base=new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -92,7 +98,15 @@ final class TransitMap extends View {
                     if(v.rail!=null)d=Math.min(d,v.rail.hitDistance(camera,e.getX(),e.getY()));
                     if(d<best){nearest=v;best=d;}
                 }
-                if(nearest!=null) host.showVehicle(nearest.ride);
+                Boards.Stop stop = null;
+                double tapDistance = Math.min(13*density, best);
+                for (Boards.Stop candidate : gpsStops) {
+                    if (!stopInView(candidate)) continue;
+                    double distance = Math.hypot(x(candidate.place)-e.getX(), y(candidate.place)-e.getY());
+                    if (distance < tapDistance) { stop = candidate; tapDistance = distance; }
+                }
+                if (stop != null) host.openStop(stop);
+                else if (nearest != null) host.showVehicle(nearest.ride);
                 performClick();
                 return true;
             }
@@ -257,6 +271,16 @@ final class TransitMap extends View {
         if(!scene.cached(camera)){scene.clear();if(tilted && zoom>=15.75)loadCity();}
         scene.city(c,camera,tracking!=null);
         if(route!=null) line(c,route,0xffc2fa32);
+        for (Boards.Stop stop : gpsStops) {
+            if (!stopInView(stop)) continue;
+            float sx = x(stop.place), sy = y(stop.place);
+            p.setColor(0xff08152b);
+            c.drawCircle(sx, sy, 9*density, p);
+            p.setColor(0xffc2fa32);
+            c.drawCircle(sx, sy, 6*density, p);
+            p.setColor(0xff08152b);
+            c.drawCircle(sx, sy, 2.5f*density, p);
+        }
         if(selectedStop!=null){
             float sx=x(selectedStop),sy=y(selectedStop);
             p.setColor(0xff08152b);c.drawCircle(sx,sy,11*density,p);
@@ -303,6 +327,11 @@ final class TransitMap extends View {
         if(moving && animate)postInvalidateOnAnimation();
         else if(!segments.isEmpty())postInvalidateDelayed(1000);
     }
+    private boolean stopInView(Boards.Stop stop) {
+        float px = x(stop.place), py = y(stop.place);
+        return px >= 0 && py >= 0 && px <= getWidth() && py <= getHeight();
+    }
+
     private final Comparator<Actor> depthOrder=Comparator.comparingDouble(v->camera.depth(v.position));
     private final Path trace=new Path();
     private void line(Canvas c,Geo.Path path,int color){

@@ -126,6 +126,7 @@ struct Atlas: View {
             if phase == .active {
                 if firstFix { feed.isFollowingUser = true }
                 feed.start(location: gps)
+                if feed.isFollowingUser, let fix = gps.coordinate { feed.loadGPSStops(at: fix) }
             } else if phase == .background { feed.stop() }
         }
         .task(id: surfaceReady) {
@@ -147,6 +148,7 @@ struct Atlas: View {
         }
         .onReceive(gps.$coordinate) { fix in
             guard let fix, feed.isFollowingUser else { return }
+            feed.loadGPSStops(at: fix)
             if firstFix {
                 firstFix = false
                 lens.map?.setCamera(MKMapCamera(lookingAtCenter:fix, fromDistance:LocationManager.initialRange,
@@ -154,6 +156,9 @@ struct Atlas: View {
             } else {
                 lens.go(fix, range: LocationManager.gpsBusTest ? LocationManager.initialRange : 1250)
             }
+        }
+        .onChange(of: feed.showsNearbyStops) {
+            if feed.isFollowingUser, let fix = gps.coordinate { feed.loadGPSStops(at: fix) }
         }
         .onChange(of: feed.focusCoordinate) {
             if let point = feed.focusCoordinate {
@@ -249,7 +254,10 @@ struct Atlas: View {
                 releaseCamera()
                 gps.start()
                 feed.isFollowingUser = true
-                if let fix = gps.coordinate { lens.go(fix) }
+                if let fix = gps.coordinate {
+                    lens.go(fix, range: LocationManager.initialRange)
+                    feed.loadGPSStops(at: fix)
+                }
             } label: {
                 glyph(feed.isFollowingUser ? "location.fill" : "location")
                     .foregroundStyle(feed.isFollowingUser ? Color.lime : .white).panel()

@@ -42,6 +42,42 @@ final class AppViewModel: ObservableObject {
     @Published private(set) var realtimeUpdatedAt: Date?
     @Published private(set) var weather: Weather?
     @Published private(set) var nearbyStops: [NearbyStop] = []
+    @Published private(set) var gpsStops: [NearbyStop] = []
+    private var gpsStopsAnchor: CLLocationCoordinate2D?
+    private var gpsStopsRequestedAt: Date?
+    private var gpsStopsTask: Task<Void, Never>?
+
+    var mapNearbyStops: [NearbyStop] {
+        isFollowingUser || nearbyStops.isEmpty ? gpsStops : nearbyStops
+    }
+
+    func loadGPSStops(at coordinate: CLLocationCoordinate2D) {
+        guard showsNearbyStops, Coordinate(coordinate).validTransitPoint else { return }
+        let now = Date()
+        if let anchor = gpsStopsAnchor, let previous = gpsStopsRequestedAt,
+           anchor.distance(to: coordinate) < 300, now.timeIntervalSince(previous) < 120 { return }
+        if let anchor = gpsStopsAnchor, anchor.distance(to: coordinate) >= 300 { gpsStops = [] }
+        gpsStopsAnchor = coordinate
+        gpsStopsRequestedAt = now
+        gpsStopsTask?.cancel()
+        gpsStopsTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let stops = try await transitService.nearbyStops(at: coordinate)
+                try Task.checkCancellation()
+                let origin = Coordinate(coordinate).location
+                gpsStops = Array(stops.sorted {
+                    $0.coordinate.location.distance(from: origin) < $1.coordinate.location.distance(from: origin)
+                }.prefix(12))
+            } catch {
+                if !Task.isCancelled {
+                    // Let the next location update retry sooner without replacing the live vehicle status.
+                    gpsStopsRequestedAt = Date().addingTimeInterval(-90)
+                }
+            }
+        }
+    }
+
     @Published private(set) var departures: [Departure] = []
     @Published private(set) var selectedTrip: TripDetails?
     @Published private(set) var isLoadingNearby = false
@@ -92,6 +128,7 @@ final class AppViewModel: ObservableObject {
                                staleDate: Date().addingTimeInterval(120))
     }
     @Published var selectedStopID: String?
+    private var openedStop: NearbyStop?
     @Published var activeSheet: AppSheet?
     @Published var errorMessage: String?
     @Published var mapAppearance: MapAppearance = .realistic
@@ -184,7 +221,10 @@ final class AppViewModel: ObservableObject {
 
     var selectedStop: NearbyStop? {
         guard let selectedStopID else { return nil }
-        return nearbyStops.first { $0.id == selectedStopID } ?? savedStops.first { $0.id == selectedStopID }
+        if openedStop?.id == selectedStopID { return openedStop }
+        return nearbyStops.first { $0.id == selectedStopID }
+            ?? gpsStops.first { $0.id == selectedStopID }
+            ?? savedStops.first { $0.id == selectedStopID }
     }
 
     func vehicleCount(for line: TransitLine) -> Int {
@@ -359,6 +399,9 @@ final class AppViewModel: ObservableObject {
     }
 
     func stop() {
+        gpsStopsTask?.cancel()
+        gpsStopsTask = nil
+        gpsStopsRequestedAt = nil
         cityTask?.cancel()
         cityTask = nil
         cityAnchor = nil
@@ -600,6 +643,7 @@ final class AppViewModel: ObservableObject {
         activeSheet = nil
         selectedVehicleID = nil
         selectedStopID = nil
+        openedStop = nil
         selectedTrip = nil
         tripTask?.cancel()
     }
@@ -618,6 +662,7 @@ final class AppViewModel: ObservableObject {
     }
 
     func openStop(_ stop: NearbyStop) {
+        openedStop = stop
         selectedStopID = stop.id
         activeSheet = .stop(stop.id)
     }
