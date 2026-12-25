@@ -207,8 +207,10 @@ final class Transit {
         return batch;
     }
     static JSONObject tripService(Ride ride) throws Exception {
-        if (ride.id.startsWith("eu:"))
-            return (JSONObject) fetch(EU + "trip?tripId=" + encode(ride.id.substring(3)));
+        if (ride.fix == null) {
+            String id = ride.id.startsWith("eu:") ? ride.id.substring(3) : ride.id;
+            return (JSONObject) fetch(EU + "trip?tripId=" + encode(id));
+        }
         String base = ride.id.startsWith(BVG) ? BVG : VBB;
         if (!ride.id.startsWith(base)) return null;
         String id = encode(ride.id.substring(base.length()));

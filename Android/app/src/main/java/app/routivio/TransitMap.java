@@ -42,6 +42,7 @@ final class TransitMap extends View {
     String lineFilter;
     String followId;
     Geo.Path route;
+    private String nextRideID;
     private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Paint base=new Paint(Paint.FILTER_BITMAP_FLAG);
     private final RectF rect=new RectF();
@@ -141,8 +142,24 @@ final class TransitMap extends View {
         if(actor.rail!=null)zoom=Math.max(zoom,17.75);
         invalidate();
     }
+    void setNextRide(String id) {
+        if (java.util.Objects.equals(nextRideID, id)) return;
+        nextRideID = id;
+        invalidate();
+    }
+
+    boolean hasNextRide() { return actors.containsKey(nextRideID); }
+
+    boolean centerOnNextRide() {
+        Actor next = actors.get(nextRideID);
+        if (next == null || next.position == null) return false;
+        center = next.position;
+        changed();
+        return true;
+    }
+
     void showStop(Geo point){go(point);selectedStop=point;}
-    void go(Geo point) { selectedStop=null;center=point;zoom=16.25;bearing=0;lineFilter=null;route=null;changed(); }
+    void go(Geo point) { host.clearNextRide(); selectedStop=null;center=point;zoom=16.25;bearing=0;lineFilter=null;route=null;changed(); }
     void changed() {
         followId=null;
         host.followGPS=false;
@@ -226,7 +243,8 @@ final class TransitMap extends View {
         view();
         for(Actor v:actors.values()) {
             Transit.Ride r=v.ride;
-            if((mask & (1<<r.mode))==0 || (lineFilter!=null && !lineFilter.equals(r.line)))continue;
+            boolean next = r.id.equals(nextRideID);
+            if (!next && ((mask & (1<<r.mode))==0 || (lineFilter!=null && !lineFilter.equals(r.line)))) continue;
             if(v!=tracking)v.sample(now,wall,animate);
             if(v.moving || v.recovering || (r.fix==null && wall<r.end)) moving=true;
             float px=x(v.position),py=y(v.position);
@@ -254,6 +272,14 @@ final class TransitMap extends View {
         if(tracking!=null && visible.remove(tracking))visible.add(tracking);
         for(Actor v:visible){
             int color=COLORS[v.ride.mode];
+            if (v.ride.id.equals(nextRideID)) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(3*density);
+                p.setColor(0xffc2fa32);
+                c.drawOval(x(v.position)-16*density, y(v.position)-10*density,
+                        x(v.position)+16*density, y(v.position)+10*density, p);
+                p.setStyle(Paint.Style.FILL);
+            }
             if(v.rail!=null)scene.train(c,v.rail,color);
             else scene.vehicle(c,v.position,v.heading,v.ride.mode,color,density,v==tracking);
         }

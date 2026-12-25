@@ -32,6 +32,14 @@ public final class MainActivity extends Activity implements LocationListener {
     final ExecutorService radar=Executors.newSingleThreadExecutor();
     final Transit api=new Transit();
     private SavedTransit savedTransit;
+    private TextView nextRideBanner;
+    private Boards.Journey activeJourney;
+    private final Runnable journeyClock = new Runnable() {
+        @Override public void run() {
+            updateNextRide();
+            if (activeJourney != null) ui.postDelayed(this, 1000);
+        }
+    };
     LocationManager gps;
     TransitMap map;
     TextView title,status,weather;
@@ -144,6 +152,14 @@ public final class MainActivity extends Activity implements LocationListener {
         LinearLayout tabs=row();
         cell(tabs,button("Lines",PANEL,this::lines),1);cell(tabs,button("Modes",PANEL,this::modes),1);
         cell(tabs,button("Settings",PANEL,this::settings),1.25f);bottom.addView(tabs);
+        nextRideBanner = new TextView(this);
+        nextRideBanner.setPadding(dp(12), dp(6), dp(12), dp(6));
+        nextRideBanner.setTextColor(LIME);
+        nextRideBanner.setVisibility(View.GONE);
+        nextRideBanner.setOnClickListener(v -> {
+            if (!map.centerOnNextRide()) toast("Matching vehicle is outside the live view");
+        });
+        bottom.addView(nextRideBanner, 0);
         root.addView(bottom,-1,-2);setContentView(root);
         if(state==null && !hasLocation())requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},1);
         if (state == null) openWidgetStop(getIntent());
@@ -164,8 +180,9 @@ public final class MainActivity extends Activity implements LocationListener {
         super.onSaveInstanceState(b);b.putDouble("x",map.center.x);b.putDouble("y",map.center.y);
         b.putDouble("bearing",map.bearing);b.putDouble("z",map.zoom);b.putBoolean("gps",followGPS);b.putInt("mask",map.mask);
     }
-    @Override protected void onStart(){super.onStart();active=true;subscribe();viewport();}
+    @Override protected void onStart(){super.onStart();active=true;subscribe();viewport();ui.post(journeyClock);}
     @Override protected void onStop(){
+        ui.removeCallbacks(journeyClock);
         active=false;generation++;areaGeneration++;lastArea=null;
         ui.removeCallbacks(refresh);ui.removeCallbacks(local);
         if(pending!=null)pending.cancel(true);
@@ -318,10 +335,11 @@ public final class MainActivity extends Activity implements LocationListener {
                 .setNeutralButton("Only this line",(d,i)->{map.lineFilter=r.line;map.invalidate();})
                 .setNegativeButton("Share", (d, i) -> {
                     String id = r.id.startsWith(Transit.BVG) ? "bvg:" + r.id.substring(Transit.BVG.length()) :
-                            r.id.startsWith(Transit.VBB) ? r.id.substring(Transit.VBB.length()) : r.id;
+                            r.id.startsWith(Transit.VBB) ? r.id.substring(Transit.VBB.length()) :
+                            r.fix == null && !r.id.startsWith("eu:") ? "eu:" + r.id : r.id;
                     shareTransit(r.fix == null ? "trip" : "vehicle", id);
                 }).show();
-        if (!r.id.startsWith(Transit.BVG) && !r.id.startsWith(Transit.VBB) && !r.id.startsWith("eu:")) return;
+        if (r.fix != null && !r.id.startsWith(Transit.BVG) && !r.id.startsWith(Transit.VBB)) return;
         work.execute(() -> {
             try {
                 org.json.JSONObject trip = Transit.tripService(r);
@@ -332,7 +350,7 @@ public final class MainActivity extends Activity implements LocationListener {
                 info.notices.addAll(r.service.notices);
                 boolean cancelled = trip.optBoolean("cancelled");
                 String detail = info.display(!cancelled);
-                List<String> stops = Boards.tripStops(trip, r.id.startsWith("eu:"));
+                List<String> stops = Boards.tripStops(trip, r.fix == null);
                 String stopList = stops.isEmpty() ? "" : "\n\nTrip stops\n" + String.join("\n", stops);
                 ui.post(() -> {
                     if (!dialog.isShowing()) return;
@@ -877,12 +895,37 @@ public final class MainActivity extends Activity implements LocationListener {
         });
     }
 
+    void clearNextRide() {
+        activeJourney = null;
+        ui.removeCallbacks(journeyClock);
+        updateNextRide();
+    }
+
+    private void updateNextRide() {
+        if (nextRideBanner == null) return;
+        java.time.Instant now = java.time.Instant.now();
+        Boards.RideLeg ride = activeJourney == null ? null : activeJourney.nextRide(now);
+        map.setNextRide(ride == null ? null : ride.vehicleID);
+        nextRideBanner.setVisibility(ride == null ? View.GONE : View.VISIBLE);
+        if (ride == null) return;
+        long remaining = Math.max(0, java.time.Duration.between(now, ride.departure).getSeconds());
+        boolean matched = map.hasNextRide();
+        String heading = getString(R.string.next_ride, ride.line, ride.station, (remaining + 59) / 60);
+        String transfer = ride.transferMinutes == null ? "" : getString(R.string.transfer_window, ride.transferMinutes);
+        String vehicle = getString(matched ? R.string.show_next_vehicle : R.string.awaiting_next_vehicle);
+        nextRideBanner.setText(getString(R.string.next_ride_summary, heading, transfer, vehicle));
+        nextRideBanner.setEnabled(matched);
+    }
+
     private void showJourney(Geo from, Geo to, Boards.Journey journey) {
         map.go(from.toward(to, .5));
         map.route = journey.path;
         double ratio = Math.max(Math.abs(from.x - to.x) / map.getWidth(), Math.abs(from.y - to.y) / map.getHeight());
         map.zoom = Math.min(17, Math.max(5, Math.log(.72 / (256 * map.density * Math.max(1e-10, ratio))) / Math.log(2)));
         map.changed();
+        activeJourney = journey.rides.isEmpty() ? null : journey;
+        ui.removeCallbacks(journeyClock);
+        ui.post(journeyClock);
     }
 
     private void routes(Geo to, boolean stepFree){

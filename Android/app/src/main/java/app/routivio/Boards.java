@@ -21,14 +21,71 @@ final class Boards {
             this.name=name;this.id=id;this.place=place;this.distance=distance;this.berlin=berlin;
         }
     }
+    static final class RideLeg {
+        final String vehicleID, line, station;
+        final Instant departure, arrival;
+        final Long transferMinutes;
+
+        RideLeg(String vehicleID, String line, String station, Instant departure, Instant arrival, Long transferMinutes) {
+            this.vehicleID = vehicleID;
+            this.line = line;
+            this.station = station;
+            this.departure = departure;
+            this.arrival = arrival;
+            this.transferMinutes = transferMinutes;
+        }
+    }
+
     static final class Journey {
         final String description;
         final Geo.Path path;
-        Journey(String description,List<Geo> points){
-            this.description=description;
-            this.path=new Geo.Path(points.toArray(new Geo[0]));
+        final List<RideLeg> rides;
+
+        Journey(String description, List<Geo> points) {
+            this(description, points, Collections.emptyList());
+        }
+
+        Journey(String description, List<Geo> points, List<RideLeg> rides) {
+            this.description = description;
+            this.path = new Geo.Path(points.toArray(new Geo[0]));
+            this.rides = Collections.unmodifiableList(new ArrayList<>(rides));
+        }
+
+        RideLeg nextRide(Instant now) {
+            return rides.stream().filter(ride -> !ride.departure.isBefore(now)).findFirst().orElse(null);
         }
     }
+
+    static List<RideLeg> rideLegs(JSONArray legs, String berlinProvider) {
+        List<RideLeg> rides = new ArrayList<>();
+        boolean vbb = berlinProvider != null;
+        Instant previousArrival = null;
+        for (int i = 0; i < legs.length(); i++) {
+            JSONObject leg = legs.optJSONObject(i);
+            if (leg == null) continue;
+            JSONObject line = leg.optJSONObject("line");
+            if (vbb ? line == null || leg.optBoolean("walking") : Transit.mode(leg.optString("mode")) < 0) continue;
+            Instant departure = instant(leg, vbb ? "departure" : "startTime");
+            Instant arrival = instant(leg, vbb ? "arrival" : "endTime");
+            JSONObject from = leg.optJSONObject(vbb ? "origin" : "from");
+            String id = Transit.value(leg, "tripId");
+            if (departure != null && !leg.optBoolean("cancelled")) {
+                Long transfer = previousArrival == null ? null :
+                        Math.max(0, Duration.between(previousArrival, departure).toMinutes());
+                rides.add(new RideLeg(id.isEmpty() ? null : (vbb ? berlinProvider + id : id),
+                        vbb ? Transit.value(line, "name") : Transit.value(leg, "displayName"),
+                        from == null ? "" : Transit.value(from, "name"), departure, arrival, transfer));
+            }
+            previousArrival = arrival;
+        }
+        return rides;
+    }
+
+    private static Instant instant(JSONObject data, String field) {
+        try { return Instant.parse(Transit.value(data, field)); }
+        catch (DateTimeException error) { return null; }
+    }
+
     static List<Stop> stops(Geo center,MappedStops.Source source) throws Exception {
         try {
             List<Stop> scheduled=scheduledStops(center);
@@ -210,12 +267,21 @@ final class Boards {
         boolean berlin=from.berlin() && to.berlin();
         if (stepFree && !berlin) return Collections.emptyList();
         Set<String> outages = stepFree ? LiftOutages.all().keySet() : Collections.emptySet();
-        String url=berlin?Transit.VBB+"journeys?from.latitude="+from.lat()+"&from.longitude="+from.lon()+
+        String berlinProvider = berlin ? (stepFree ? Transit.VBB : Transit.BVG) : null;
+        String url=berlin?berlinProvider+"journeys?from.latitude="+from.lat()+"&from.longitude="+from.lon()+
                 "&from.address=Start&to.latitude="+to.lat()+"&to.longitude="+to.lon()+
                 "&to.address=Destination&results=4&polylines=true&remarks=false&language=en":
                 Transit.EU+"plan?fromPlace="+from.pair()+"&toPlace="+to.pair();
         if (stepFree) url += "&accessibility=complete";
-        JSONArray journeys=((JSONObject)Transit.fetch(url)).getJSONArray(berlin?"journeys":"itineraries");
+        JSONObject result;
+        try {
+            result = (JSONObject) Transit.fetch(url);
+        } catch (Exception failure) {
+            if (!Transit.BVG.equals(berlinProvider) || Thread.currentThread().isInterrupted()) throw failure;
+            berlinProvider = Transit.VBB;
+            result = (JSONObject) Transit.fetch(Transit.VBB + url.substring(Transit.BVG.length()));
+        }
+        JSONArray journeys = result.getJSONArray(berlin ? "journeys" : "itineraries");
         List<Journey> results=new ArrayList<>();
         for(int i=0;i<Math.min(6,journeys.length());i++){
             JSONArray legs=journeys.getJSONObject(i).getJSONArray("legs");
@@ -249,7 +315,7 @@ final class Boards {
                 else if(end!=null)path.add(end);
             }
             path.add(to);
-            if(usable)results.add(new Journey(description.toString(),path));
+            if(usable)results.add(new Journey(description.toString(), path, rideLegs(legs, berlinProvider)));
         }
         return results;
     }

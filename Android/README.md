@@ -75,3 +75,10 @@ gradle :wear:assembleDebug :wear:lintDebug
 ```
 
 The watch APK is at `wear/build/outputs/apk/debug/wear-debug.apk`.
+
+## Next ride on Android
+
+Open a transit route to see the next boarding stop, departure countdown, and
+the estimated time between connecting services. The map highlights the vehicle
+when a current position matches the journey's provider and trip ID. Tap the
+route banner to center the matching vehicle.

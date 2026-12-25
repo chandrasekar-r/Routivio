@@ -7,4 +7,9 @@
     <string name="lift_credit">BrokenLifts · VBB and Sozialhelden</string>
     <string name="share_stop">Share stop</string>
     <string name="choose_widget_stop">Use for departure widget</string>
+    <string name="next_ride">Next: %1$s at %2$s · %3$d min</string>
+    <string name="transfer_window">\n%1$d min between arrival and departure</string>
+    <string name="show_next_vehicle">Tap to center the matching vehicle</string>
+    <string name="awaiting_next_vehicle">Waiting for the matching vehicle</string>
+    <string name="next_ride_summary">%1$s%2$s\n%3$s</string>
 </resources>

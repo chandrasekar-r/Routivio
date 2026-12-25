@@ -78,3 +78,25 @@ npx wrangler deploy -c deploy/wrangler.github.toml
 ## Shared transit links and installation
 
 The native apps generate links with `view=stop`, `view=trip` or `view=vehicle` and an encoded provider ID. The Worker resolves them against VBB, BVG or Transitous. Vehicle links show the most recent reported position when the provider includes one. The web app can be added to a home screen or installed in a compatible browser. Its cached shell is available offline. Live transit details and map tiles still require a connection.
+
+## Saved-line push alerts beta
+
+The separate alerts Worker polls VBB every five minutes while watch lists
+exist. A watch list covers one saved Berlin stop and up to ten saved lines. The
+Worker sends alerts for cancellations and delays of at least five minutes on
+departures expected in the next 30 minutes. The beta is capped at 20 devices
+across eight stops. Alerts are deduplicated and inactive watch lists expire
+after 90 days. Turning off alerts deletes the watch list and token.
+
+The Worker uses `wrangler.alerts.toml` and is separate from the public map. A
+push-capable Apple Developer team and an APNs key for the same app ID are
+required. Set the Worker variables `APNS_TOPIC` to the app bundle identifier
+and `APNS_ENVIRONMENT` to `sandbox` for development or `production` for
+distribution. Configure the `APNS_PRIVATE_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`
+and a randomly generated `ALERT_ENROLLMENT_CODE` as Worker secrets. Store the
+private key only in the Worker secret store. Use the Worker HTTPS address and
+enrollment code in **Lines → Saved-line alerts** on iOS.
+
+The selected VBB stop ID, line names and device push token are stored by the
+alerts Worker. The setup code is only used to authorize a new watch list.
+`npm test` exercises the feed-to-APNs logic with simulated network responses.

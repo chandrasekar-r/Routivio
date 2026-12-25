@@ -70,3 +70,12 @@ xcrun swiftc "${sources[@]}" Tests/EuropeSmoke.swift -o "$out/EuropeSmoke" && "$
 The iPhone build includes the Routivio watch app for watchOS 10 and later. From
 the watch, choose **Find nearby stops** to use the watch location or select the
 Berlin Alexanderplatz board. The watch requests its own departure data.
+
+## Push-enabled builds
+
+For a paid Apple Developer team with Push Notifications enabled on the app ID,
+set `ROUTIVIO_APP_ENTITLEMENTS = Routivio/Routivio.entitlements` in
+`Local.xcconfig` and use the matching provisioning profile. Debug builds
+request the APNs development environment. The default configuration also
+builds on Personal Teams and includes the widget App Group. Configure the
+[alerts Worker](web/README.md#saved-line-push-alerts-beta) to enable delivery.

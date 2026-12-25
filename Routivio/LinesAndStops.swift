@@ -8,6 +8,8 @@ struct Station: View {
     @ObservedObject var gps: LocationManager
     let lens: Lens
     @State var query = ""
+    @State private var showsAlertSettings = false
+    @EnvironmentObject private var alerts: SavedLineAlerts
     @State private var liftResult: Result<[LiftOutage], Error>?
     var useMapCenter: Bool {
         guard let gps = gps.coordinate else { return true }
@@ -91,6 +93,12 @@ struct Station: View {
     }
 
     @ViewBuilder var lines: some View {
+        Button { showsAlertSettings = true } label: {
+            Label("Saved-line alerts", systemImage: "bell").row()
+        }.sheet(isPresented: $showsAlertSettings) {
+            SavedLineAlertSettings(stops: feed.savedStops, lines: feed.savedLines)
+                .environmentObject(alerts)
+        }
         field("Line or operator",$query)
         Button { feed.selectLine(nil); feed.activeSheet = nil } label: {
             Label("Show all visible lines",systemImage:"square.stack.3d.up").primaryAction()

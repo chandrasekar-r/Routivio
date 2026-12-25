@@ -1,5 +1,6 @@
 PRODUCT_BUNDLE_IDENTIFIER = org.example.Routivio
 ROUTIVIO_COMPANION_BUNDLE_ID = org.example.Routivio
+ROUTIVIO_APP_ENTITLEMENTS = DepartureWidget/Entitlements.plist
 #include? "Local.xcconfig"
 ROUTIVIO_WIDGET_BUNDLE_ID = $(PRODUCT_BUNDLE_IDENTIFIER).Departures
 ROUTIVIO_WATCH_BUNDLE_ID = $(ROUTIVIO_COMPANION_BUNDLE_ID).watchkitapp
