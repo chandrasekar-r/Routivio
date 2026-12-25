@@ -34,6 +34,7 @@ struct CitySurface: UIViewRepresentable {
 
 private final class Pin: MKPointAnnotation {
     var stop: NearbyStop?
+    var boardingPoint = false
 }
 
 @MainActor
@@ -169,7 +170,13 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
             stops = nearby
             destination = plan.selectedPlace
             map.removeAnnotations(map.annotations.compactMap { $0 as? Pin })
-            for item in nearby { pin(item.name,item.coordinate,item) }
+            for item in nearby {
+                if let points = item.boardingPoints, points.count > 1 {
+                    for point in points { pin(item.name, point, item, boardingPoint: true) }
+                } else {
+                    pin(item.name, item.coordinate, item)
+                }
+            }
             if let place = destination { pin(place.name,place.coordinate,nil) }
             if let route = plan.activeRoute { pin("Start",route.origin,nil) }
         }
@@ -193,9 +200,10 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         wake()
     }
 
-    private func pin(_ title:String,_ coordinate:Coordinate,_ stop:NearbyStop?) {
+    private func pin(_ title:String,_ coordinate:Coordinate,_ stop:NearbyStop?, boardingPoint: Bool = false) {
         let p = Pin()
         p.stop = stop
+        p.boardingPoint = boardingPoint
         p.title = title
         p.coordinate = coordinate.clCoordinate
         map?.addAnnotation(p)
@@ -209,8 +217,8 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         marker.markerTintColor = UIColor(red: 0.76, green: 0.98, blue: 0.20, alpha: 1)
         marker.glyphTintColor = UIColor(red: 0.03, green: 0.07, blue: 0.14, alpha: 1)
         marker.glyphImage = UIImage(systemName: stop.products.contains(.bus) ? "bus.fill" : "mappin")
-        marker.titleVisibility = .adaptive
-        marker.displayPriority = .defaultHigh
+        marker.titleVisibility = pin.boardingPoint ? .hidden : .adaptive
+        marker.displayPriority = pin.boardingPoint ? .required : .defaultHigh
         marker.canShowCallout = false
         marker.accessibilityLabel = stop.name
         return marker

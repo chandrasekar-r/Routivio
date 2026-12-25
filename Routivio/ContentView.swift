@@ -154,7 +154,7 @@ struct Atlas: View {
                 lens.map?.setCamera(MKMapCamera(lookingAtCenter:fix, fromDistance:LocationManager.initialRange,
                                                pitch:48, heading:0), animated:false)
             } else {
-                lens.go(fix, range: LocationManager.gpsBusTest ? LocationManager.initialRange : 1250)
+                lens.go(fix, range: LocationManager.initialRange)
             }
         }
         .onChange(of: feed.showsNearbyStops) {

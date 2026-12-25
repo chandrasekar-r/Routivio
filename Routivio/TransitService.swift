@@ -137,7 +137,25 @@ actor TransitService {
             URLQueryItem(name: "pretty", value: "false")
         ]
         let response: [StopDTO] = try await fetch(components)
-        return response.compactMap { $0.nearbyModel() }
+        var seen = Set<String>()
+        return response.compactMap { $0.nearbyModel() }.filter { seen.insert($0.id).inserted }
+    }
+
+    private var boardingCache: [String: (at: Date, points: [Coordinate])] = [:]
+
+    func busBoardingPoints(for stopID: String) async -> [Coordinate] {
+        if let match = boardingCache[stopID], Date().timeIntervalSince(match.at) < 900 { return match.points }
+        guard stopID.matchesVBBStationID else { return [] }
+        var request = URLComponents(url: baseURL.appendingPathComponent("stops/" + stopID), resolvingAgainstBaseURL: false)
+        request?.queryItems = [URLQueryItem(name: "subStops", value: "true"),
+                               URLQueryItem(name: "entrances", value: "false")]
+        do {
+            let station: StopDTO = try await fetch(request, timeout: 5)
+            let points = station.busBoardingPoints
+            if boardingCache.count >= 64 { boardingCache.removeAll() }
+            boardingCache[stopID] = (Date(), points)
+            return points
+        } catch { return [] }
     }
 
     func departures(stopID: String) async throws -> [Departure] {

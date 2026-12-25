@@ -17,7 +17,7 @@ final class LocationManager: NSObject, ObservableObject {
     nonisolated static let gpsBusTest = false
     #endif
     nonisolated static let measureBuses = viennaTest || gpsBusTest
-    nonisolated static let initialRange = viennaTest ? 4400.0 : (gpsBusTest ? 5200.0 : 1250.0)
+    nonisolated static let initialRange = viennaTest ? 4400.0 : (gpsBusTest ? 5200.0 : 1600.0)
     @Published private(set) var coordinate: CLLocationCoordinate2D?
     @Published private(set) var accuracy: CLLocationAccuracy?
     @Published private(set) var heading: CLLocationDirection = 0

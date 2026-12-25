@@ -69,6 +69,22 @@ final class AppViewModel: ObservableObject {
                 gpsStops = Array(stops.sorted {
                     $0.coordinate.location.distance(from: origin) < $1.coordinate.location.distance(from: origin)
                 }.prefix(12))
+                let nearbyBusStops = gpsStops.filter {
+                    $0.products.contains(.bus) && $0.id.matchesVBBStationID &&
+                        $0.coordinate.location.distance(from: origin) <= 650
+                }.prefix(4)
+                await withTaskGroup(of: (String, [Coordinate]).self) { group in
+                    for stop in nearbyBusStops {
+                        group.addTask { [transitService] in
+                            (stop.id, await transitService.busBoardingPoints(for: stop.id))
+                        }
+                    }
+                    for await (id, points) in group where points.count > 1 {
+                        guard !Task.isCancelled,
+                              let index = gpsStops.firstIndex(where: { $0.id == id }) else { continue }
+                        gpsStops[index].boardingPoints = points
+                    }
+                }
             } catch {
                 if !Task.isCancelled {
                     // Let the next location update retry sooner without replacing the live vehicle status.

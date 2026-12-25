@@ -66,6 +66,20 @@ public final class MainActivity extends Activity implements LocationListener {
                 ui.post(() -> {
                     if (active && request == gpsStopsGeneration) map.showGpsStops(nearest);
                 });
+                int lookedUp = 0;
+                for (Boards.Stop stop : nearest) {
+                    if (Thread.currentThread().isInterrupted() || lookedUp == 4) break;
+                    if (!stop.berlin || !stop.servesBus || fix.meters(stop.place) > 650) continue;
+                    lookedUp++;
+                    try {
+                        List<Geo> points = Boards.busBoardingPoints(stop.id);
+                        if (points.size() > 1) ui.post(() -> {
+                            if (active && request == gpsStopsGeneration) map.showBoardingPoints(stop, points);
+                        });
+                    } catch (Exception unavailable) {
+                        // Keep the stop marker if VBB cannot return its boarding points.
+                    }
+                }
             } catch (Exception failure) {
                 ui.post(() -> {
                     if (active && request == gpsStopsGeneration) gpsStopsRequestedAt -= 90000;

@@ -42,10 +42,29 @@ final class TransitMap extends View {
     String lineFilter;
     String followId;
     Geo.Path route;
-    private List<Boards.Stop> gpsStops = Collections.emptyList();
+    private static final class StopMarker {
+        final Boards.Stop stop;
+        final Geo point;
+        final boolean boardingPoint;
+
+        StopMarker(Boards.Stop stop, Geo point, boolean boardingPoint) {
+            this.stop = stop;
+            this.point = point;
+            this.boardingPoint = boardingPoint;
+        }
+    }
+
+    private final List<StopMarker> gpsStops = new ArrayList<>();
 
     void showGpsStops(List<Boards.Stop> stops) {
-        gpsStops = new ArrayList<>(stops);
+        gpsStops.clear();
+        for (Boards.Stop stop : stops) gpsStops.add(new StopMarker(stop, stop.place, false));
+        invalidate();
+    }
+
+    void showBoardingPoints(Boards.Stop stop, List<Geo> points) {
+        if (!gpsStops.removeIf(marker -> marker.stop.id.equals(stop.id))) return;
+        for (Geo point : points) gpsStops.add(new StopMarker(stop, point, true));
         invalidate();
     }
     private String nextRideID;
@@ -100,10 +119,10 @@ final class TransitMap extends View {
                 }
                 Boards.Stop stop = null;
                 double tapDistance = Math.min(13*density, best);
-                for (Boards.Stop candidate : gpsStops) {
-                    if (!stopInView(candidate)) continue;
-                    double distance = Math.hypot(x(candidate.place)-e.getX(), y(candidate.place)-e.getY());
-                    if (distance < tapDistance) { stop = candidate; tapDistance = distance; }
+                for (StopMarker candidate : gpsStops) {
+                    if (!stopInView(candidate.point)) continue;
+                    double distance = Math.hypot(x(candidate.point)-e.getX(), y(candidate.point)-e.getY());
+                    if (distance < tapDistance) { stop = candidate.stop; tapDistance = distance; }
                 }
                 if (stop != null) host.openStop(stop);
                 else if (nearest != null) host.showVehicle(nearest.ride);
@@ -271,13 +290,13 @@ final class TransitMap extends View {
         if(!scene.cached(camera)){scene.clear();if(tilted && zoom>=15.75)loadCity();}
         scene.city(c,camera,tracking!=null);
         if(route!=null) line(c,route,0xffc2fa32);
-        for (Boards.Stop stop : gpsStops) {
-            if (!stopInView(stop)) continue;
-            float sx = x(stop.place), sy = y(stop.place);
+        for (StopMarker marker : gpsStops) {
+            if (!stopInView(marker.point)) continue;
+            float sx = x(marker.point), sy = y(marker.point);
             p.setColor(0xff08152b);
-            c.drawCircle(sx, sy, 9*density, p);
+            c.drawCircle(sx, sy, (marker.boardingPoint ? 7 : 9)*density, p);
             p.setColor(0xffc2fa32);
-            c.drawCircle(sx, sy, 6*density, p);
+            c.drawCircle(sx, sy, (marker.boardingPoint ? 5 : 6)*density, p);
             p.setColor(0xff08152b);
             c.drawCircle(sx, sy, 2.5f*density, p);
         }
@@ -327,8 +346,8 @@ final class TransitMap extends View {
         if(moving && animate)postInvalidateOnAnimation();
         else if(!segments.isEmpty())postInvalidateDelayed(1000);
     }
-    private boolean stopInView(Boards.Stop stop) {
-        float px = x(stop.place), py = y(stop.place);
+    private boolean stopInView(Geo point) {
+        float px = x(point), py = y(point);
         return px >= 0 && py >= 0 && px <= getWidth() && py <= getHeight();
     }
 

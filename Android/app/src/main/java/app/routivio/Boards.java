@@ -13,11 +13,18 @@ final class Boards {
         final long distance;
         final boolean berlin;
         final String mapped;
+        final boolean servesBus;
+
+
         Stop(String name,String id,Geo place,long distance,boolean berlin){
             this(name,id,place,distance,berlin,null);
         }
         Stop(String name,String id,Geo place,long distance,boolean berlin,String mapped){
+            this(name, id, place, distance, berlin, mapped, false);
+        }
+        Stop(String name,String id,Geo place,long distance,boolean berlin,String mapped,boolean servesBus){
             this.mapped=mapped;
+            this.servesBus = servesBus;
             this.name=name;this.id=id;this.place=place;this.distance=distance;this.berlin=berlin;
         }
     }
@@ -105,6 +112,7 @@ final class Boards {
                 Transit.EU+"map/stops?min="+(lat-.018)+","+(lon-dx)+"&max="+(lat+.018)+","+(lon+dx)+"&grouped=true";
         JSONArray data=(JSONArray)Transit.fetch(url);
         List<Stop> result=new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         for(int i=0;i<data.length();i++){
             JSONObject item=data.getJSONObject(i);
             String key=berlin?"id":"stopId";
@@ -112,11 +120,42 @@ final class Boards {
             JSONObject l=item.optJSONObject("location");
             Geo g=berlin?Geo.at(l.getDouble("latitude"),l.getDouble("longitude")):Transit.place(item);
             long d=Math.round(g.meters(center));
-            if(d<=2000)result.add(new Stop(item.getString("name"),item.getString(key),g,d,berlin));
+            JSONObject station = item.optJSONObject("station");
+            String id = item.getString(key);
+            if (berlin && station != null) id = station.optString("id", id);
+            JSONObject products = item.optJSONObject("products");
+            if (d <= 2000 && seen.add(id)) {
+                result.add(new Stop(item.getString("name"), id, g, d, berlin, null,
+                        products != null && products.optBoolean("bus")));
+            }
         }
         result.sort(Comparator.comparingLong(a->a.distance));
         return result.subList(0,Math.min(result.size(),30));
     }
+    static List<Geo> busBoardingPoints(String stationID) throws Exception {
+        if (!stationID.matches("900[0-9]{6}")) return Collections.emptyList();
+        JSONObject station = (JSONObject) Transit.fetch(Transit.VBB + "stops/" + stationID
+                + "?subStops=true&entrances=false", 3000, 4000);
+        return parseBusBoardingPoints(station);
+    }
+
+    static List<Geo> parseBusBoardingPoints(JSONObject station) {
+        JSONArray children = station.optJSONArray("stops");
+        List<Geo> points = new ArrayList<>();
+        for (int i = 0; children != null && i < children.length(); i++) {
+            JSONObject child = children.optJSONObject(i);
+            if (child == null) continue;
+            JSONObject location = child.optJSONObject("location");
+            JSONObject products = child.optJSONObject("products");
+            if (location == null || products != null && !products.optBoolean("bus", true)) continue;
+            double lat = location.optDouble("latitude"), lon = location.optDouble("longitude");
+            if (!Double.isFinite(lat) || Math.abs(lat) > 85 || !Double.isFinite(lon) || Math.abs(lon) > 180) continue;
+            Geo point = Geo.at(lat, lon);
+            if (points.stream().noneMatch(existing -> existing.meters(point) < 3)) points.add(point);
+        }
+        return points;
+    }
+
     private static String time(String text) {
         try{return DateTimeFormatter.ofPattern("HH:mm").format(Instant.parse(text).atZone(ZoneId.systemDefault()));}
         catch(DateTimeException e){return "—";}

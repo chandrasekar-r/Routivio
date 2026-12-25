@@ -115,11 +115,28 @@ struct LocationDTO: Decodable {
 }
 
 struct StopDTO: Decodable {
+    struct ParentStation: Decodable { let id: String }
+
+    let station: ParentStation?
+    let stops: [StopDTO]?
     let id: String
     let name: String
     let location: LocationDTO?
     let distance: Int?
     let products: [String: Bool]?
+
+    var busBoardingPoints: [Coordinate] {
+        let points = (stops ?? []).compactMap { child -> Coordinate? in
+            guard child.products?["bus"] != false, let point = child.location?.coordinate(),
+                  point.validTransitPoint else { return nil }
+            return point
+        }
+        var unique: [Coordinate] = []
+        for point in points where !unique.contains(where: { $0.location.distance(from: point.location) < 3 }) {
+            unique.append(point)
+        }
+        return unique
+    }
 
     func nearbyModel() -> NearbyStop? {
         guard let location else { return nil }
@@ -127,7 +144,7 @@ struct StopDTO: Decodable {
             value ? TransitProduct(apiValue: key) : nil
         } ?? []
         return NearbyStop(
-            id: id,
+            id: station?.id ?? id,
             name: name,
             coordinate: location.coordinate(),
             distance: distance,

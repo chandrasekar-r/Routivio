@@ -135,6 +135,7 @@ struct NearbyStop: Identifiable, Hashable, Sendable, Codable {
     let coordinate: Coordinate
     let distance: Int?
     let products: Set<TransitProduct>
+    var boardingPoints: [Coordinate]?
 }
 
 struct Departure: Identifiable, Hashable, Sendable, Codable {
