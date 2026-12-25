@@ -163,6 +163,7 @@ struct EuropeWindow {
 private struct Leg: Decodable {
     struct Geometry: Decodable { let points: String }
     let mode: String
+    let tripId: String?
     let from, to: Place
     let startTime, endTime: Date
     let scheduledStartTime: Date?
@@ -181,7 +182,8 @@ private struct Leg: Decodable {
         return RouteLeg(id:String(index), kind:walk ? .walking : .transit, title:walk ? "Walk" : service.displayName,
                         originName:from.name, destinationName:to.name, line:walk ? nil : service,
                         departure:startTime, arrival:endTime, distance:distance, coordinates:path, instructions:[],
-                        stopoverCount:intermediateStops?.count ?? 0, delay:realTime == true ? delay(startTime,scheduledStartTime) : nil)
+                        stopoverCount:intermediateStops?.count ?? 0, delay:realTime == true ? delay(startTime,scheduledStartTime) : nil,
+                        tripID:tripId.map { "eu:" + $0 })
     }
 }
 

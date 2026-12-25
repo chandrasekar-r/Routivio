@@ -157,6 +157,13 @@ extension Station {
         Picker("Travel mode",selection:$plan.selectedMode) {
             ForEach(TravelMode.allCases) { Text($0.title).tag($0) }
         }.pickerStyle(.segmented).onChange(of:plan.selectedMode) { reload() }
+        if plan.selectedMode == .transit, Coordinate(origin).inBerlin, plan.selectedPlace?.coordinate.inBerlin == true {
+            Toggle("Step-free · avoid reported lift outages", isOn: $plan.avoidsLiftOutages)
+                .onChange(of: plan.avoidsLiftOutages) { reload() }
+            if plan.avoidsLiftOutages {
+                caption("Uses VBB accessibility and reported station outages. Check conditions before travelling.")
+            }
+        }
         if plan.isLoadingRoutes { ProgressView("Finding routes") }
         else if let error = plan.routeError { Text(error).foregroundStyle(.orange) }
         else if plan.suggestions.isEmpty { Text("No routes found. Try a different mode.") }
@@ -197,6 +204,27 @@ extension Station {
                 Spacer()
                 Button("Clear route") { plan.clearRoute(); feed.activeSheet = nil }.foregroundStyle(.orange)
             }.frame(minHeight:44)
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                if let ride = path.nextRide(at: context.date), let departure = ride.departure {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Next to catch", systemImage: "tram.fill").font(.headline)
+                        Text(ride.title)
+                        Text("Board at " + ride.originName)
+                        Text(departure, style: .relative).font(.caption.monospacedDigit())
+                        if let transfer = path.transferTime(before: ride) {
+                            caption("\(Int(transfer / 60)) min between arrival and departure")
+                        }
+                        if let id = ride.tripID, let vehicle = routeVehicles.first(where: { $0.id == id }) {
+                            Button("Highlight vehicle on map") {
+                                feed.isFollowingUser = false
+                                feed.selectedVehicleID = vehicle.id
+                                feed.focusCoordinate = vehicle.coordinate
+                                feed.activeSheet = nil
+                            }.buttonStyle(.bordered)
+                        }
+                    }.row()
+                }
+            }
             routeVehiclesList
             ForEach(path.legs) { leg in
                 VStack(alignment:.leading,spacing:9) {

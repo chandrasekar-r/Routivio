@@ -31,6 +31,7 @@ public final class MainActivity extends Activity implements LocationListener {
     final ExecutorService work=Executors.newFixedThreadPool(3);
     final ExecutorService radar=Executors.newSingleThreadExecutor();
     final Transit api=new Transit();
+    private SavedTransit savedTransit;
     LocationManager gps;
     TransitMap map;
     TextView title,status,weather;
@@ -91,6 +92,7 @@ public final class MainActivity extends Activity implements LocationListener {
     private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_SHORT).show();}
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        savedTransit = new SavedTransit(this);
         try {
             if(HttpResponseCache.getInstalled()==null)
                 HttpResponseCache.install(new File(getCacheDir(),"tiles"),64L*1024*1024);
@@ -144,6 +146,19 @@ public final class MainActivity extends Activity implements LocationListener {
         cell(tabs,button("Settings",PANEL,this::settings),1.25f);bottom.addView(tabs);
         root.addView(bottom,-1,-2);setContentView(root);
         if(state==null && !hasLocation())requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION},1);
+        if (state == null) openWidgetStop(getIntent());
+    }
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        openWidgetStop(intent);
+    }
+    private void openWidgetStop(Intent intent) {
+        String id = intent.getStringExtra(DepartureWidget.STOP);
+        if (id == null) return;
+        for (Boards.Stop stop : savedTransit.stops()) {
+            if (stop.id.equals(id)) { showBoard(stop); return; }
+        }
     }
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);b.putDouble("x",map.center.x);b.putDouble("y",map.center.y);
@@ -287,6 +302,13 @@ public final class MainActivity extends Activity implements LocationListener {
             catch(ActivityNotFoundException e){toast(urls[i]);}
         });
     }
+    private void shareTransit(String kind, String id) {
+        Uri url = Uri.parse("https://routivio.rclabs.in/").buildUpon()
+                .appendQueryParameter("view", kind).appendQueryParameter("id", id).build();
+        Intent share = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, url.toString());
+        startActivity(Intent.createChooser(share, "Share transit link"));
+    }
+
     void showVehicle(Transit.Ride r){
         String base = r.detail + "\n" + source;
         String notes = r.service.display(true);
@@ -294,8 +316,12 @@ public final class MainActivity extends Activity implements LocationListener {
                 .setMessage(notes.isEmpty() ? base : base + "\n\n" + notes)
                 .setPositiveButton("Follow",(d,i)->{map.follow(r);loadShape(r);})
                 .setNeutralButton("Only this line",(d,i)->{map.lineFilter=r.line;map.invalidate();})
-                .setNegativeButton("Close",null).show();
-        if (!r.id.startsWith(Transit.BVG) && !r.id.startsWith(Transit.VBB)) return;
+                .setNegativeButton("Share", (d, i) -> {
+                    String id = r.id.startsWith(Transit.BVG) ? "bvg:" + r.id.substring(Transit.BVG.length()) :
+                            r.id.startsWith(Transit.VBB) ? r.id.substring(Transit.VBB.length()) : r.id;
+                    shareTransit(r.fix == null ? "trip" : "vehicle", id);
+                }).show();
+        if (!r.id.startsWith(Transit.BVG) && !r.id.startsWith(Transit.VBB) && !r.id.startsWith("eu:")) return;
         work.execute(() -> {
             try {
                 org.json.JSONObject trip = Transit.tripService(r);
@@ -306,10 +332,12 @@ public final class MainActivity extends Activity implements LocationListener {
                 info.notices.addAll(r.service.notices);
                 boolean cancelled = trip.optBoolean("cancelled");
                 String detail = info.display(!cancelled);
+                List<String> stops = Boards.tripStops(trip, r.id.startsWith("eu:"));
+                String stopList = stops.isEmpty() ? "" : "\n\nTrip stops\n" + String.join("\n", stops);
                 ui.post(() -> {
                     if (!dialog.isShowing()) return;
                     dialog.setMessage(base + (cancelled ? "\nTrip cancelled" : "")
-                            + (detail.isEmpty() ? "" : "\n\n" + detail));
+                            + (detail.isEmpty() ? "" : "\n\n" + detail) + stopList);
                     if (cancelled) dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
                 });
             } catch (Exception ignored) {
@@ -322,19 +350,33 @@ public final class MainActivity extends Activity implements LocationListener {
         for (Transit.Ride ride : map.current()) {
             noticesByLine.computeIfAbsent(ride.line, key -> new LinkedHashSet<>()).addAll(ride.service.notices);
         }
-        List<String> names = new ArrayList<>(noticesByLine.keySet());
+        Set<String> saved = savedTransit.lines();
+        List<String> names = new ArrayList<>(new TreeSet<>(saved));
+        for (String line : noticesByLine.keySet()) if (!saved.contains(line)) names.add(line);
         List<String> labels = new ArrayList<>();
         labels.add("All lines");
         for (String name : names) {
-            Set<String> notices = noticesByLine.get(name);
-            labels.add(notices.isEmpty() ? name : name + "\n" + String.join("\n", notices));
+            Set<String> notices = noticesByLine.getOrDefault(name, Collections.emptySet());
+            String label = (saved.contains(name) ? "★ " : "") + name;
+            labels.add(notices.isEmpty() ? label : label + "\n" + String.join("\n", notices));
         }
         choose("Visible lines", labels, i -> {
-            map.lineFilter = i == 0 ? null : names.get(i - 1);
-            map.followId = null;
-            map.invalidate();
+            if (i == 0) { showLine(null); return; }
+            String name = names.get(i - 1);
+            new AlertDialog.Builder(this).setTitle(name)
+                    .setPositiveButton("Show line", (d, j) -> showLine(name))
+                    .setNeutralButton(saved.contains(name) ? "Remove saved line" : "Save line",
+                            (d, j) -> { savedTransit.toggleLine(name); lines(); })
+                    .setNegativeButton("Close", null).show();
         });
     }
+
+    private void showLine(String line) {
+        map.lineFilter = line;
+        map.followId = null;
+        map.invalidate();
+    }
+
     private void modes(){
         boolean[] state=new boolean[Transit.MODES.length];
         for(int i=0;i<state.length;i++)state[i]=(map.mask & (1<<i))!=0;
@@ -696,18 +738,32 @@ public final class MainActivity extends Activity implements LocationListener {
     }
     private void destination(String name,Geo q){
         new AlertDialog.Builder(this).setTitle(name).setMessage("Show this place or plan a trip from the map center.")
-                .setPositiveButton("Show map",(d,i)->map.go(q)).setNeutralButton("Transit routes",(d,i)->routes(q))
+                .setPositiveButton("Show map",(d,i)->map.go(q)).setNeutralButton("Directions",(d,i)->chooseDirections(q))
                 .setNegativeButton("Close",null).show();
     }
     private void nearby(){
-        Geo center=map.center;
+        List<Boards.Stop> saved = savedTransit.stops();
+        if (saved.isEmpty()) { nearbyStops(); return; }
+        List<String> names = new ArrayList<>();
+        names.add("Find stops near map center");
+        for (Boards.Stop stop : saved) names.add(stop.name);
+        choose("Saved stops", names, i -> {
+            if (i == 0) nearbyStops();
+            else openStop(saved.get(i - 1));
+        });
+    }
+
+    private void nearbyStops() {
+        Geo center = map.center;
         if(!center.validTransitPoint()){toast("Choose a valid map area");return;}
-        load("Finding nearby stops…",()->Boards.stops(center,getAssets()::open),stops->{
-            List<String> names=new ArrayList<>();
-            for(Boards.Stop s:stops)names.add(s.name+"  ·  "+s.distance+" m");
-            boolean mapped=!stops.isEmpty() && stops.get(0).mapped!=null;
-            choose(mapped?(stops.get(0).id.startsWith("local:freq")?"Service intervals · local time":"Mapped locations"):"Near map center",names,i->{
-                Boards.Stop s=stops.get(i);
+        load("Finding nearby stops…", () -> Boards.stops(center, getAssets()::open), stops -> {
+            List<String> names = new ArrayList<>();
+            for (Boards.Stop stop : stops) names.add(stop.name + "  ·  " + stop.distance + " m");
+            choose("Near map center", names, i -> openStop(stops.get(i)));
+        });
+    }
+
+    private void openStop(Boards.Stop s) {
                 if(s.mapped!=null){
                     boolean gt=s.id.startsWith("local:freqGT"),ec=s.id.startsWith("local:freqEC"),airport=s.id.startsWith("local:air");
                     String credit=gt?"AhíViene · Municipalidad de Guatemala (DMU / DIGM)":ec?"Morlaco · Cuenca en Datos · noncommercial":
@@ -729,26 +785,114 @@ public final class MainActivity extends Activity implements LocationListener {
                             .setNegativeButton("Close",null).show();
                     return;
                 }
-                load("Loading departures…",()->Boards.departures(s),board->{
-                    if(board.isEmpty())toast("No upcoming departures");
-                    else new AlertDialog.Builder(this).setTitle(s.name).setItems(board.toArray(new String[0]),null)
-                            .setPositiveButton("Show stop",(d,j)->map.showStop(s.place)).show();
-                });
+        showBoard(s);
+    }
+
+    private void showBoard(Boards.Stop stop) {
+        boolean saved = savedTransit.hasStop(stop.id);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), 0, dp(20), dp(12));
+        TextView departures = new TextView(this);
+        departures.setText(R.string.board_loading);
+        content.addView(departures);
+        TextView lifts = new TextView(this);
+        if (LiftOutages.supports(stop.id)) {
+            lifts.setText(R.string.lift_loading);
+            lifts.setPadding(0, dp(12), 0, 0);
+            content.addView(lifts);
+            TextView credit = new TextView(this);
+            credit.setText(R.string.lift_credit);
+            credit.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://brokenlifts.org/"))));
+            content.addView(credit);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(stop.name).setView(scroll)
+                .setPositiveButton("Show stop", (d, j) -> map.showStop(stop.place))
+                .setNeutralButton(saved ? "Remove saved stop" : "Save stop", (d, j) -> {
+                    savedTransit.toggleStop(stop);
+                    DepartureWidget.refresh(this);
+                    showBoard(stop);
+                })
+                .setNegativeButton("Close", null).show();
+        Button share = new Button(this);
+        share.setText(R.string.share_stop);
+        share.setOnClickListener(v -> shareTransit("stop", stop.berlin ? stop.id : "eu:" + stop.id));
+        content.addView(share, 0);
+        if (saved) {
+            Button widget = new Button(this);
+            widget.setText(R.string.choose_widget_stop);
+            widget.setOnClickListener(v -> {
+                savedTransit.useForWidget(stop);
+                DepartureWidget.refresh(this);
+                toast("Widget stop set to " + stop.name);
             });
+            content.addView(widget, 0);
+        }
+        work.execute(() -> {
+            String message;
+            try {
+                org.json.JSONArray data = Boards.departureData(stop);
+                savedTransit.cache(stop.id, data);
+                List<String> rows = Boards.departureRows(data, stop.berlin, false);
+                message = rows.isEmpty() ? "No upcoming departures" : String.join("\n\n", rows);
+            } catch (Exception offline) {
+                try {
+                    org.json.JSONArray cached = savedTransit.cached(stop.id);
+                    List<String> rows = cached == null ? Collections.emptyList() : Boards.departureRows(cached, stop.berlin, true);
+                    message = rows.isEmpty() ? "Departures unavailable" :
+                            "Last updated " + java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+                                    .format(new Date(savedTransit.cachedAt(stop.id))) + "\n\n" + String.join("\n\n", rows);
+                } catch (Exception invalidCache) { message = "Departures unavailable"; }
+            }
+            String boardText = message;
+            ui.post(() -> { if (dialog.isShowing()) departures.setText(boardText); });
+        });
+        if (LiftOutages.supports(stop.id)) work.execute(() -> {
+            String message;
+            try {
+                List<String> outages = LiftOutages.forStop(stop.id);
+                message = outages.isEmpty() ? "No lift outages reported for this stop" :
+                        "Lift outages\n" + String.join("\n", outages);
+            } catch (Exception failure) { message = "Lift status unavailable"; }
+            String liftText = message;
+            ui.post(() -> { if (dialog.isShowing()) lifts.setText(liftText); });
         });
     }
-    private void routes(Geo to){
+
+    private void chooseDirections(Geo to) {
+        boolean berlin = map.center.berlin() && to.berlin();
+        List<String> modes = new ArrayList<>(Arrays.asList("Transit", "Walk", "Drive"));
+        if (berlin) modes.add("Step-free transit · avoid reported lift outages");
+        choose("Directions from map center", modes, i -> {
+            if (i == 0 || i == 3) { routes(to, i == 3); return; }
+            Geo from = map.center;
+            boolean driving = i == 2;
+            load("Finding directions…", () -> Boards.direct(from, to, driving), journey ->
+                    new AlertDialog.Builder(this).setTitle(driving ? "Driving directions" : "Walking directions")
+                            .setMessage(journey.description)
+                            .setPositiveButton("Show route", (dialog, button) -> showJourney(from, to, journey))
+                            .setNegativeButton("Close", null).show());
+        });
+    }
+
+    private void showJourney(Geo from, Geo to, Boards.Journey journey) {
+        map.go(from.toward(to, .5));
+        map.route = journey.path;
+        double ratio = Math.max(Math.abs(from.x - to.x) / map.getWidth(), Math.abs(from.y - to.y) / map.getHeight());
+        map.zoom = Math.min(17, Math.max(5, Math.log(.72 / (256 * map.density * Math.max(1e-10, ratio))) / Math.log(2)));
+        map.changed();
+    }
+
+    private void routes(Geo to, boolean stepFree){
         Geo from=map.center;
         if(!from.validTransitPoint()||!to.validTransitPoint()){toast("Choose valid places");return;}
-        load("Finding transit routes…",()->Boards.routes(from,to),results->{
+        load("Finding transit routes…",()->Boards.routes(from,to,stepFree),results->{
             List<String> descriptions=new ArrayList<>();
             for(Boards.Journey j:results)descriptions.add(j.description);
-            choose("Transit from map center",descriptions,i->{
-                Boards.Journey j=results.get(i);
-                map.go(from.toward(to,.5));map.route=j.path;
-                double ratio=Math.max(Math.abs(from.x-to.x)/map.getWidth(),Math.abs(from.y-to.y)/map.getHeight());
-                map.zoom=Math.min(17,Math.max(5,Math.log(.72/(256*map.density*Math.max(1e-10,ratio)))/Math.log(2)));
-                map.changed();
+            choose(stepFree ? "Step-free routes · reported lift outages excluded" : "Transit from map center",descriptions,i->{
+                showJourney(from, to, results.get(i));
             });
         });
     }

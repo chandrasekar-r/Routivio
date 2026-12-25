@@ -73,3 +73,8 @@ cd web
 # set STATIC_REF in deploy/wrangler.github.toml to the commit that contains web/
 npx wrangler deploy -c deploy/wrangler.github.toml
 ```
+
+
+## Shared transit links and installation
+
+The native apps generate links with `view=stop`, `view=trip` or `view=vehicle` and an encoded provider ID. The Worker resolves them against VBB, BVG or Transitous. Vehicle links show the most recent reported position when the provider includes one. The web app can be added to a home screen or installed in a compatible browser. Its cached shell is available offline. Live transit details and map tiles still require a connection.

@@ -13,6 +13,8 @@ final class RoutingViewModel: NSObject, ObservableObject {
     @Published var searchError: String?
     @Published private(set) var recentPlaces: [PlaceResult] = []
 
+    @Published var avoidsLiftOutages = false
+    private let liftStatus = LiftStatus()
     @Published var selectedMode: TravelMode = .transit
     @Published private(set) var selectedPlace: PlaceResult?
     @Published private(set) var suggestions: [RouteSuggestion] = []
@@ -169,7 +171,11 @@ final class RoutingViewModel: NSObject, ObservableObject {
             defer { self?.isLoadingRoutes = false }
             do {
                 let routes: [RouteSuggestion]
-                if mode == .transit {
+                if mode == .transit, let self, self.avoidsLiftOutages,
+                   Coordinate(origin).inBerlin, selectedPlace.coordinate.inBerlin {
+                    routes = try await self.transitService.stepFreeRoutes(from: origin, to: selectedPlace,
+                                                                           liftStatus: self.liftStatus)
+                } else if mode == .transit {
                     routes = try await self?.transitService.journeys(
                         from: origin,
                         to: selectedPlace

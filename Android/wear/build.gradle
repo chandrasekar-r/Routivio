@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application' version '8.5.2'
+}
+
+android {
+    namespace 'app.routivio'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'app.routivio.wear'
+        minSdk 30
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+    }
+
+    sourceSets.main.java.srcDir layout.buildDirectory.dir('generated/sharedJava')
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+
+def syncWearTransitSources = tasks.register('syncWearTransitSources', Sync) {
+    from('../app/src/main/java') {
+        include 'app/routivio/Geo.java', 'app/routivio/Transit.java', 'app/routivio/Boards.java',
+                'app/routivio/MappedStops.java', 'app/routivio/LiftOutages.java'
+    }
+    into layout.buildDirectory.dir('generated/sharedJava')
+}
+tasks.named('preBuild').configure { dependsOn syncWearTransitSources }

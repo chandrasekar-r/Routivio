@@ -216,7 +216,26 @@ actor TransitService {
         return try raced.get()
     }
 
+    func stepFreeRoutes(from origin: CLLocationCoordinate2D, to destination: PlaceResult,
+                        liftStatus: LiftStatus) async throws -> [RouteSuggestion] {
+        guard Coordinate(origin).inBerlin, destination.coordinate.inBerlin else { return [] }
+        async let outages = liftStatus.allOutages()
+        let response = try await requestVBBRoutes(from: origin, to: destination, stepFree: true)
+        let affected = Set(try await outages.map(\.stationID))
+        return response.journeys.filter { $0.avoidsLiftOutages(affected) }.compactMap {
+            $0.model(origin: Coordinate(origin), destination: destination.coordinate)
+        }
+    }
+
     private func vbbRoutes(from origin: CLLocationCoordinate2D, to destination: PlaceResult) async throws -> [RouteSuggestion] {
+        let response = try await requestVBBRoutes(from: origin, to: destination, stepFree: false)
+        return response.journeys.compactMap {
+            $0.model(origin: Coordinate(origin), destination: destination.coordinate)
+        }
+    }
+
+    private func requestVBBRoutes(from origin: CLLocationCoordinate2D, to destination: PlaceResult,
+                                  stepFree: Bool) async throws -> JourneysResponseDTO {
         var components = URLComponents(url: baseURL.appendingPathComponent("journeys"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "from.latitude", value: String(format: "%.6f", origin.latitude)),
@@ -232,10 +251,8 @@ actor TransitService {
             URLQueryItem(name: "language", value: "en"),
             URLQueryItem(name: "pretty", value: "false")
         ]
-        let response: JourneysResponseDTO = try await fetch(components, cachePolicy: .reloadIgnoringLocalCacheData)
-        return response.journeys.compactMap {
-            $0.model(origin: Coordinate(origin), destination: destination.coordinate)
-        }
+        if stepFree { components?.queryItems?.append(URLQueryItem(name: "accessibility", value: "complete")) }
+        return try await fetch(components, cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
     private func fetch<T: Decodable>(_ components: URLComponents?, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy, timeout: TimeInterval = 35) async throws -> T {

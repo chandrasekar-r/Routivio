@@ -2,5 +2,5 @@ pluginManagement {
     repositories { google(); mavenCentral(); gradlePluginPortal() }
 }
 rootProject.name = 'Routivio'
-include ':app'
+include ':app', ':wear'
 dependencyResolutionManagement { repositories { google(); mavenCentral() } }

@@ -1,11 +1,34 @@
+import ActivityKit
 import Combine
 import CoreLocation
 import Foundation
 import MapKit
 import SwiftUI
+import WidgetKit
 
 @MainActor
 final class AppViewModel: ObservableObject {
+    private let saved = SavedTransit(defaults: SavedTransit.shared ?? .standard)
+    @Published private(set) var savedStops: [NearbyStop] = []
+    @Published private(set) var savedLines: [TransitLine] = []
+    @Published private(set) var cachedDeparturesAt: Date?
+    let liftStatus = LiftStatus()
+
+    func toggleSavedStop(_ stop: NearbyStop) {
+        savedStops = SavedTransit.toggled(stop, in: savedStops)
+        saved.write(savedStops, key: SavedTransit.Kind.stops.rawValue)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func toggleSavedLine(_ line: TransitLine) {
+        savedLines = SavedTransit.toggled(line, in: savedLines)
+        saved.write(savedLines, key: SavedTransit.Kind.lines.rawValue)
+    }
+
+    func openSavedStop(id: String) {
+        if let stop = savedStops.first(where: { $0.id == id }) { openStop(stop) }
+    }
+
     @Published private(set) var mapCity = "Transit map"
     private var cityTask: Task<Void, Never>?
     private var cityCenter: Coordinate?
@@ -34,7 +57,40 @@ final class AppViewModel: ObservableObject {
             if selectedVehicleID != followedVehicleID { followedVehicleID = nil }
         }
     }
-    @Published var followedVehicleID: String?
+    @Published var followedVehicleID: String? {
+        didSet {
+            if oldValue != followedVehicleID, let active = rideActivity {
+                rideActivity = nil
+                rideExit = nil
+                rideStops = []
+                Task { await active.end(nil, dismissalPolicy: .immediate) }
+            }
+        }
+    }
+
+    private var rideActivity: Activity<RideActivity>?
+    private var rideExit: Stopover?
+    private var rideStops: [Stopover] = []
+
+    func startFollowing(_ vehicle: Vehicle, exit: Stopover?) {
+        isFollowingUser = false
+        followedVehicleID = vehicle.id
+        if let prior = rideActivity { Task { await prior.end(nil, dismissalPolicy: .immediate) } }
+        rideActivity = nil
+        rideExit = exit
+        rideStops = selectedTrip?.stopovers.filter { !$0.isCancelled } ?? []
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let attributes = RideActivity(line: vehicle.line.displayName, direction: vehicle.direction)
+        rideActivity = try? Activity.request(attributes: attributes, content: rideContent(vehicle), pushType: nil)
+    }
+
+    private func rideContent(_ vehicle: Vehicle) -> ActivityContent<RideActivity.ContentState> {
+        let count = RideProgress.stopsUntilExit(nextID: vehicle.nextStop?.stopID, exitID: rideExit?.stopID,
+                                                stopIDs: rideStops.map(\.stopID))
+        return ActivityContent(state: .init(nextStop: vehicle.nextStop?.name, delay: vehicle.delay,
+                                             exitStop: rideExit?.name, stopsUntilExit: count),
+                               staleDate: Date().addingTimeInterval(120))
+    }
     @Published var selectedStopID: String?
     @Published var activeSheet: AppSheet?
     @Published var errorMessage: String?
@@ -68,6 +124,8 @@ final class AppViewModel: ObservableObject {
     init(transitService: TransitService = TransitService(), weatherService: WeatherService = WeatherService()) {
         self.transitService = transitService
         self.weatherService = weatherService
+        savedStops = saved.read([NearbyStop].self, key: SavedTransit.Kind.stops.rawValue) ?? []
+        savedLines = saved.read([TransitLine].self, key: SavedTransit.Kind.lines.rawValue) ?? []
     }
 
     var displayedVehicles: [Vehicle] {
@@ -126,7 +184,7 @@ final class AppViewModel: ObservableObject {
 
     var selectedStop: NearbyStop? {
         guard let selectedStopID else { return nil }
-        return nearbyStops.first { $0.id == selectedStopID }
+        return nearbyStops.first { $0.id == selectedStopID } ?? savedStops.first { $0.id == selectedStopID }
     }
 
     func vehicleCount(for line: TransitLine) -> Int {
@@ -352,6 +410,10 @@ final class AppViewModel: ObservableObject {
             routePathCache = routePathCache.filter { ids.contains($0.key) }
             routePathRetryAfter = routePathRetryAfter.filter { ids.contains($0.key) }
             vehicles = updatedVehicles
+            if let activity = rideActivity, let vehicle = updatedVehicles.first(where: { $0.id == followedVehicleID }) {
+                let content = rideContent(vehicle)
+                Task { await activity.update(content) }
+            }
             lastUpdated = Date()
             realtimeUpdatedAt = result.realtimeUpdatedAt
             feedState = .live
@@ -561,18 +623,37 @@ final class AppViewModel: ObservableObject {
     }
 
     func loadDepartures(stopID: String) async {
+        let request = UUID()
+        departureRequest = request
         isLoadingDepartures = true
+        cachedDeparturesAt = nil
         departures = []
-        defer { isLoadingDepartures = false }
+        defer { if departureRequest == request { isLoadingDepartures = false } }
+        let key = DepartureSnapshot.key(stopID)
         do {
-            departures = try await transitService.departures(stopID: stopID)
+            let rows = try await transitService.departures(stopID: stopID)
+            guard departureRequest == request, selectedStopID == stopID, !Task.isCancelled else { return }
+            departures = rows
+            if !stopID.hasPrefix("osm:") && !stopID.hasPrefix("local:") {
+                saved.write(DepartureSnapshot(fetchedAt: Date(), rows: rows), key: key)
+            }
             errorMessage = nil
         } catch is CancellationError {
             return
         } catch {
-            errorMessage = "Departures could not be loaded. \(error.localizedDescription)"
+            guard departureRequest == request, selectedStopID == stopID, !Task.isCancelled else { return }
+            if let snapshot = saved.read(DepartureSnapshot.self, key: key),
+               Date().timeIntervalSince(snapshot.fetchedAt) < 3600 {
+                departures = snapshot.upcoming(at: Date())
+                cachedDeparturesAt = snapshot.fetchedAt
+                errorMessage = nil
+            } else {
+                errorMessage = "Departures could not be loaded. \(error.localizedDescription)"
+            }
         }
     }
+
+    private var departureRequest = UUID()
 
     func focusOnSelectedTrip() {
         if let coordinate = selectedVehicle?.coordinate ?? selectedTrip?.currentLocation ?? selectedTrip?.path.first {

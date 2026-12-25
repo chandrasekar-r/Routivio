@@ -22,9 +22,10 @@ Sign in with your Apple development account in Xcode. Create `Local.xcconfig` be
 ```xcconfig
 DEVELOPMENT_TEAM = YOUR_TEAM_ID
 PRODUCT_BUNDLE_IDENTIFIER = com.example.yourname.Routivio
+ROUTIVIO_COMPANION_BUNDLE_ID = com.example.yourname.Routivio
 ```
 
-The project includes this file when present. Git ignores it. Keep automatic signing enabled, select your paired iPhone or iPad, and run. Allow location access while using the app to test GPS. Remove any preview arguments first.
+The project includes this file when present. The departure widget uses the same signing team, the app ID with a `.Departures` suffix, and the App Group in [the entitlements file](DepartureWidget/Entitlements.plist). For a fork, register an App Group under your development team and use its ID in both the entitlements and `SavedTransit.group`. Git ignores it. Keep automatic signing enabled, select your paired iPhone or iPad, and run. Allow location access while using the app to test GPS. Remove any preview arguments first.
 
 ## Offline checks
 
@@ -33,8 +34,8 @@ These are standalone Swift programs. The Xcode scheme has no XCTest target. The 
 ```zsh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 out=$(mktemp -d)
-sources=(Routivio/{Models,APIModels,RoutingModels,TransitService,EuropeTransit,Drive,PlaceSearch}.swift)
-for test in RadarFailover BusMotion PlaceSearchChecks Compartments DepartureInformation; do
+sources=(Routivio/{Models,APIModels,RoutingModels,TransitService,EuropeTransit,Drive,PlaceSearch,SavedTransit}.swift)
+for test in RadarFailover BusMotion PlaceSearchChecks Compartments DepartureInformation SavedTransitChecks; do
   xcrun swiftc "${sources[@]}" "Tests/$test.swift" -o "$out/$test" && "$out/$test" || break
 done
 ```
@@ -45,6 +46,8 @@ done
 - **Compartments** checks car counts per mode, that trailing cars stay on a curved route at even spacing, clamp at the route start, and fall back to a straight line behind the heading without a route.
 
 - **DepartureInformation** checks cancellations, platform changes, notices and both Berlin occupancy formats. Optional JSON file arguments replay saved departure responses.
+
+- **SavedTransitChecks** checks persistence, cached departures, the lift RSS parser, the step-free station filter, ride stop counts and share URLs. Pass a saved BrokenLifts RSS file to exercise the parser on real data.
 
 ## Optional network check
 
@@ -61,3 +64,9 @@ xcrun swiftc "${sources[@]}" Tests/EuropeSmoke.swift -o "$out/EuropeSmoke" && "$
 3. Remove preview arguments. Test both granted and denied location permission. Try a trip, a nearby departure and a route to a search result.
 4. In **Where to?**, type a place name: suggestions should appear first, cached or bundled matches immediately, and the full result list shortly after. Choose a suggestion, then confirm routes load (Berlin uses Transitous with a VBB fallback).
 5. To measure a visible bus near your real location in Debug, use `-GPSBusTest`. This widens the initial map and keeps the foreground test awake for up to 100 seconds. Remove the argument after testing.
+
+## Apple Watch
+
+The iPhone build includes the Routivio watch app for watchOS 10 and later. From
+the watch, choose **Find nearby stops** to use the watch location or select the
+Berlin Alexanderplatz board. The watch requests its own departure data.

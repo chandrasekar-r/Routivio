@@ -93,10 +93,14 @@ final class Transit {
         return URLEncoder.encode(text,"UTF-8").replace("+","%20");
     }
     static Object fetch(String url) throws Exception {
+        return fetch(url, 6000, 10000);
+    }
+
+    static Object fetch(String url, int connectTimeout, int readTimeout) throws Exception {
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();
         c.setRequestProperty("User-Agent",UA);
         c.setRequestProperty("Accept","application/json");
-        c.setConnectTimeout(6000); c.setReadTimeout(10000); c.setUseCaches(false);
+        c.setConnectTimeout(connectTimeout); c.setReadTimeout(readTimeout); c.setUseCaches(false);
         try(InputStream input=c.getInputStream(); ByteArrayOutputStream data=new ByteArrayOutputStream()) {
             byte[] buf=new byte[16384];
             int n;
@@ -203,11 +207,13 @@ final class Transit {
         return batch;
     }
     static JSONObject tripService(Ride ride) throws Exception {
+        if (ride.id.startsWith("eu:"))
+            return (JSONObject) fetch(EU + "trip?tripId=" + encode(ride.id.substring(3)));
         String base = ride.id.startsWith(BVG) ? BVG : VBB;
         if (!ride.id.startsWith(base)) return null;
         String id = encode(ride.id.substring(base.length()));
         JSONObject response = (JSONObject) fetch(base + "trips/" + id +
-                "?stopovers=false&polyline=false&remarks=true&language=en");
+                "?stopovers=true&polyline=false&remarks=true&language=en");
         return response.getJSONObject("trip");
     }
     static Geo.Path tripShape(Ride ride) throws Exception {

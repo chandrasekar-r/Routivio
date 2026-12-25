@@ -53,7 +53,7 @@ Run the app checks in zsh with a desktop org.json JAR on the Java classpath. The
 ```zsh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 out=$(mktemp -d)
-sources=(Routivio/{Models,APIModels,RoutingModels,TransitService,EuropeTransit,Drive,PlaceSearch}.swift)
+sources=(Routivio/{Models,APIModels,RoutingModels,TransitService,EuropeTransit,Drive,PlaceSearch,SavedTransit}.swift)
 xcrun swiftc "${sources[@]}" Tests/Coverage/Replay.swift -o "$out/replay" && "$out/replay"
 json=$(find ~/.gradle/caches/modules-2/files-2.1/org.json/json -name '*.jar' | head -1)
 javac -cp "$json" -d "$out" Android/app/src/main/java/app/routivio/{Actor,Camera3D,Geo,Rail,Transit}.java Android/tests/CoverageTest.java

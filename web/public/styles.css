@@ -226,3 +226,6 @@ h2{font-size:clamp(42px,4.7vw,72px)}
   .modes button{min-width:0;flex-direction:column;justify-content:center;gap:3px;padding:4px 2px;font-size:10px;line-height:1.1;min-height:44px}
   .m-ic{width:19px;height:19px}
 }
+
+#shared-transit { max-width: 64rem; margin: 2rem auto; padding: 1.25rem 1.5rem; }
+#shared-transit li { padding: .35rem 0; }

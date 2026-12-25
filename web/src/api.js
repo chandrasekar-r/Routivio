@@ -327,11 +327,78 @@ async function radar(request, ctx, url) {
   return res;
 }
 
+export async function sharedTransit(params, fetchData = fetch) {
+  const kind = params.get("view");
+  const id = params.get("id") || "";
+  if (!["stop", "trip", "vehicle"].includes(kind) || !id || id.length > 300 ||
+      /[\u0000-\u001f\u007f]/.test(id) || id === "." || id === "..") {
+    return json({ error: "Invalid share link" }, 400);
+  }
+  const european = id.startsWith("eu:");
+  const bvg = kind !== "stop" && id.startsWith("bvg:");
+  const key = european ? id.slice(3) : bvg ? id.slice(4) : id;
+  if (!key || key === "." || key === ".." || (kind === "stop" && !european && !/^900[0-9]{6}$/.test(key))) {
+    return json({ error: "Unsupported transit ID" }, 400);
+  }
+  const url = european
+    ? new URL(kind === "stop" ? "https://api.transitous.org/api/v6/stoptimes" : "https://api.transitous.org/api/v6/trip")
+    : new URL(kind === "stop"
+      ? "https://v6.vbb.transport.rest/stops/" + encodeURIComponent(key) + "/departures"
+      : "https://v6." + (bvg ? "bvg" : "vbb") + ".transport.rest/trips/" + encodeURIComponent(key));
+  if (european) url.searchParams.set(kind === "stop" ? "stopId" : "tripId", key);
+  if (kind === "stop") url.searchParams.set(european ? "n" : "results", "15");
+  else if (!european) url.searchParams.set("stopovers", "true");
+  try {
+    const response = await fetchData(url, {
+      signal: AbortSignal.timeout(8000),
+      headers: { "User-Agent": "Routivio (https://github.com/chandrasekar-r/Routivio)", Accept: "application/json" }
+    });
+    if (!response.ok) return json({ error: "Transit data unavailable" }, 502);
+    const data = await response.json();
+    if (kind === "stop") {
+      const events = (european ? data.stopTimes : data.departures) ?? [];
+      return json({
+        title: events[0]?.stop?.name ?? events[0]?.place?.name ?? "Departures",
+        rows: events.map(event => {
+          const cancelled = !!(event.cancelled || event.tripCancelled || event.place?.cancelled);
+          const live = event.when ?? event.place?.departure;
+          const planned = event.plannedWhen ?? event.place?.scheduledDeparture;
+          return {
+            text: [event.line?.name ?? event.displayName, event.direction ?? event.headsign].filter(Boolean).join(" · "),
+            time: cancelled ? planned ?? live : live ?? planned,
+            cancelled
+          };
+        })
+      });
+    }
+    const trip = european ? data.legs?.[0] : data.trip;
+    if (!trip) return json({ error: "Trip unavailable" }, 404);
+    const position = trip.currentLocation;
+    const stops = european ? [trip.from, ...(trip.intermediateStops ?? []), trip.to] : trip.stopovers ?? [];
+    return json({
+      title: [trip.line?.name ?? trip.displayName, trip.direction ?? trip.headsign].filter(Boolean).join(" · ") || "Trip",
+      position: Number.isFinite(position?.latitude) && Number.isFinite(position?.longitude)
+        ? { lat: position.latitude, lon: position.longitude } : null,
+      rows: stops.filter(Boolean).slice(0, 100).map(stop => ({
+        text: stop.stop?.name ?? stop.name ?? "Stop",
+        time: stop.departure ?? stop.arrival ?? stop.plannedDeparture ?? stop.scheduledDeparture,
+        cancelled: !!(stop.cancelled || trip.cancelled)
+      }))
+    });
+  } catch {
+    return json({ error: "Transit data unavailable" }, 502);
+  }
+}
+
 export async function handle(request, env, ctx, serveStatic) {
   const url = new URL(request.url);
     if (url.pathname === "/api/radar") {
       if (request.method !== "GET" && request.method !== "HEAD") return json({ ok: false, error: "method not allowed" }, 405);
       return radar(request, ctx, url);
+    }
+    if (url.pathname === "/api/shared") {
+      if (request.method !== "GET") return json({error: "Method not allowed"}, 405);
+      return sharedTransit(url.searchParams);
     }
     if (url.pathname === "/api/cities") {
       return json(Object.entries(CITIES).map(([id, c]) => ({ id, ...c })));

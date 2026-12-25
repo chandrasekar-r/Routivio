@@ -26,7 +26,8 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 1. Allow foreground location access, or stay on the Berlin overview. Use **GPS** to return to your position.
 2. Drag to pan, pinch to zoom or twist two fingers to rotate. Tap **2D** or **3D** to switch perspective and reset north. Zoom closer if the header asks you to. **Where to?** opens an as-you-type search dialog: bundled city matches appear immediately, then debounced Android Geocoder addresses biased to the current map view appear after a short pause. Typed queries and results are cached in memory for ten minutes per coarse map area. **Explore cities** stays available at the bottom of the dialog to browse another region without a geocoder.
 3. Tap a vehicle or any trailing car to follow its movement or isolate its line. In 3D, Follow centers the lead car, tilts the map to 59° and eases into turns. Use **Lines** and **Modes** to filter the map. **Settings** includes an animation toggle and a way to clear filters.
-4. Choose **Nearby** for departures around the map center. Search for a destination to plan transit journeys from the map center. Times use the device time zone.
+4. Open **Nearby** to find and save stops. Add **Routivio departures** from your launcher, then use **Use for departure widget** on a saved stop to choose its board. Countdown estimates and the timestamp update when the widget refreshes.
+5. Search for a destination to plan trips from the map center. In Berlin, **Step-free transit** requests accessible trips and excludes boarding or alighting at stations with known BrokenLifts outages. Check conditions before travelling. Times use the device time zone.
 
 ## Data and limitations
 
@@ -34,7 +35,7 @@ Berlin uses BVG radar with VBB as a fallback. The app fetches route geometry sep
 
 The app requests only foreground location permissions. Place search first matches the bundled city directory, then sends the typed query to the Android geocoder with the visible map bounds as a hint. The Android geocoder handles address search; missing or offline geocoder results fall back to the local city matches. Tile requests reveal the viewed region to OpenStreetMap and OpenFreeMap, and the HTTP cache stores tiles on the device. Open-Meteo gets rounded map coordinates. Transit providers receive the area, stop, trip or route endpoints needed for a request. See the [service credits](../CREDITS.md).
 
-The Android preview has no satellite view, dedicated walking or driving directions, or full trip stopover sheet. Place search depends on an Android geocoding service. Use public endpoints lightly and review their terms before distributing a fork.
+Android uses Transitous for walking and driving directions and displays trip stops when the selected provider supplies them. The preview has no satellite view. Place search depends on an Android geocoding service. Use public endpoints lightly and review their terms before distributing a fork.
 
 ## Animation
 
@@ -62,3 +63,15 @@ out=$(mktemp -d)
 javac -d "$out" app/src/main/java/app/routivio/{Geo,SearchResult,SearchCache,SearchIndex}.java tests/SearchTest.java
 java -ea -cp "$out" app.routivio.SearchTest
 ```
+
+## Wear OS
+
+The standalone departure board supports Wear OS 3 and later. It uses on-watch
+location permission to find nearby stops. Berlin Alexanderplatz is available
+without location access.
+
+```sh
+gradle :wear:assembleDebug :wear:lintDebug
+```
+
+The watch APK is at `wear/build/outputs/apk/debug/wear-debug.apk`.

@@ -29,7 +29,32 @@
 		B40000000000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000002 /* PrivacyInfo.xcprivacy */; };
 		B40000000000000000000003 /* places.tsv in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000003 /* places.tsv */; };
 		B40000000000000000000004 /* Stops in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000004 /* Stops */; };
+		D00000000000000000000004 = { isa = PBXBuildFile; fileRef = D00000000000000000000001; };
+		D00000000000000000000005 = { isa = PBXBuildFile; fileRef = D00000000000000000000003; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D00000000000000000000014 = { isa = PBXBuildFile; fileRef = D00000000000000000000002; };
+		D00000000000000000000015 = { isa = PBXBuildFile; fileRef = D00000000000000000000001; };
+		D00000000000000000000016 = { isa = PBXBuildFile; fileRef = B10000000000000000000003; };
+		D00000000000000000000017 = { isa = PBXBuildFile; fileRef = B10000000000000000000004; };
+		D00000000000000000000018 = { isa = PBXBuildFile; fileRef = B10000000000000000000005; };
+		D00000000000000000000019 = { isa = PBXBuildFile; fileRef = B1000000000000000000000D; };
+		D0000000000000000000001A = { isa = PBXBuildFile; fileRef = B100000000000000000000EE; };
+		D0000000000000000000001B = { isa = PBXBuildFile; fileRef = B100000000000000000000F1; };
+		D00000000000000000000031 = { isa = PBXBuildFile; fileRef = D00000000000000000000030; };
+		D00000000000000000000032 = { isa = PBXBuildFile; fileRef = D00000000000000000000030; };
+		D00000000000000000000042 = { isa = PBXBuildFile; fileRef = D00000000000000000000041; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		D00000000000000000000050 = { isa = PBXBuildFile; fileRef = D00000000000000000000040; };
+		D00000000000000000000051 = { isa = PBXBuildFile; fileRef = D00000000000000000000001; };
+		D00000000000000000000052 = { isa = PBXBuildFile; fileRef = B10000000000000000000003; };
+		D00000000000000000000053 = { isa = PBXBuildFile; fileRef = B10000000000000000000004; };
+		D00000000000000000000054 = { isa = PBXBuildFile; fileRef = B10000000000000000000005; };
+		D00000000000000000000055 = { isa = PBXBuildFile; fileRef = B1000000000000000000000D; };
+		D00000000000000000000056 = { isa = PBXBuildFile; fileRef = B100000000000000000000EE; };
+		D00000000000000000000057 = { isa = PBXBuildFile; fileRef = B100000000000000000000F1; };
 /* End PBXBuildFile section */
+		D00000000000000000000006 = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (D00000000000000000000005, ); name = "Embed Widget"; runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000007 = { isa = PBXTargetDependency; target = D0000000000000000000000A; };
+		D00000000000000000000043 = { isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = "$(CONTENTS_FOLDER_PATH)/Watch"; dstSubfolderSpec = 16; files = (D00000000000000000000042, ); name = "Embed Watch Content"; runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000044 = { isa = PBXTargetDependency; target = D00000000000000000000045; };
 
 /* Begin PBXFileReference section */
 		B100000000000000000000EC /* Routivio.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Routivio.xcconfig; sourceTree = "<group>"; };
@@ -56,6 +81,12 @@
 		B30000000000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B30000000000000000000003 /* places.tsv */ = {isa = PBXFileReference; lastKnownFileType = text; path = Directory/places.tsv; sourceTree = "<group>"; };
 		B30000000000000000000004 /* Stops */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Directory/Stops; sourceTree = "<group>"; };
+		D00000000000000000000001 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Routivio/SavedTransit.swift; sourceTree = SOURCE_ROOT; };
+		D00000000000000000000002 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepartureWidget/DepartureWidget.swift; sourceTree = SOURCE_ROOT; };
+		D00000000000000000000003 = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = DepartureWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D00000000000000000000030 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Routivio/RideActivity.swift; sourceTree = SOURCE_ROOT; };
+		D00000000000000000000040 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchDepartures/WatchDepartures.swift; sourceTree = SOURCE_ROOT; };
+		D00000000000000000000041 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = WatchDepartures.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -73,6 +104,8 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000004 /* Routivio */,
+				D00000000000000000000001, D00000000000000000000002,
+				D00000000000000000000040,
 				B100000000000000000000EC /* Routivio.xcconfig */,
 				A10000000000000000000003 /* Products */,
 			);
@@ -82,6 +115,8 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000006 /* Routivio.app */,
+				D00000000000000000000003,
+				D00000000000000000000041,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -125,16 +160,19 @@
 				A10000000000000000000008 /* Sources */,
 				A10000000000000000000009 /* Frameworks */,
 				A1000000000000000000000A /* Resources */,
+				D00000000000000000000006,
+				D00000000000000000000043,
 			);
 			buildRules = (
 			);
-			dependencies = (
-			);
+			dependencies = (D00000000000000000000007, D00000000000000000000044, );
 			name = Routivio;
 			productName = Routivio;
 			productReference = A10000000000000000000006 /* Routivio.app */;
 			productType = "com.apple.product-type.application";
 		};
+		D0000000000000000000000A = { isa = PBXNativeTarget; buildConfigurationList = D0000000000000000000000B; buildPhases = (D0000000000000000000000C, ); buildRules = (); dependencies = (); name = DepartureWidget; productName = DepartureWidget; productReference = D00000000000000000000003; productType = "com.apple.product-type.app-extension"; };
+		D00000000000000000000045 = { isa = PBXNativeTarget; buildConfigurationList = D00000000000000000000047; buildPhases = (D00000000000000000000046, ); buildRules = (); dependencies = (); name = WatchDepartures; productName = WatchDepartures; productReference = D00000000000000000000041; productType = "com.apple.product-type.application"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -164,6 +202,8 @@
 			projectRoot = "";
 			targets = (
 				A10000000000000000000007 /* Routivio */,
+				D0000000000000000000000A,
+				D00000000000000000000045,
 			);
 		};
 /* End PBXProject section */
@@ -194,6 +234,8 @@
 				B20000000000000000000005 /* TransitService.swift in Sources */,
 				B20000000000000000000006 /* LocationManager.swift in Sources */,
 				B20000000000000000000007 /* AppViewModel.swift in Sources */,
+				D00000000000000000000031,
+				D00000000000000000000004,
 				B20000000000000000000008 /* TransitMapView.swift in Sources */,
 				B20000000000000000000009 /* Components.swift in Sources */,
 				B200000000000000000000ED /* Drive.swift in Sources */,
@@ -208,6 +250,8 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D0000000000000000000000C = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D00000000000000000000032, D00000000000000000000014, D00000000000000000000015, D00000000000000000000016, D00000000000000000000017, D00000000000000000000018, D00000000000000000000019, D0000000000000000000001A, D0000000000000000000001B, ); runOnlyForDeploymentPostprocessing = 0; };
+		D00000000000000000000046 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (D00000000000000000000050, D00000000000000000000051, D00000000000000000000052, D00000000000000000000053, D00000000000000000000054, D00000000000000000000055, D00000000000000000000056, D00000000000000000000057, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
@@ -276,6 +320,8 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Routivio/Routivio-Info.plist;
+				CODE_SIGN_ENTITLEMENTS = DepartureWidget/Entitlements.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Routivio";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Your location is used only while Routivio is open to center the map and find nearby stops.";
@@ -312,6 +358,8 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Routivio/Routivio-Info.plist;
+				CODE_SIGN_ENTITLEMENTS = DepartureWidget/Entitlements.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Routivio";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.navigation";
 				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Your location is used only while Routivio is open to center the map and find nearby stops.";
@@ -335,6 +383,10 @@
 			};
 			name = Release;
 		};
+		D0000000000000000000000D = { isa = XCBuildConfiguration; baseConfigurationReference = B100000000000000000000EC; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = DepartureWidget/Entitlements.plist; CURRENT_PROJECT_VERSION = 1; INFOPLIST_FILE = DepartureWidget/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; MARKETING_VERSION = 1.0; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "$(ROUTIVIO_WIDGET_BUNDLE_ID)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2";}; name = Debug; };
+		D0000000000000000000000E = { isa = XCBuildConfiguration; baseConfigurationReference = B100000000000000000000EC; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = DepartureWidget/Entitlements.plist; CURRENT_PROJECT_VERSION = 1; INFOPLIST_FILE = DepartureWidget/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 17.0; MARKETING_VERSION = 1.0; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "$(ROUTIVIO_WIDGET_BUNDLE_ID)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2";}; name = Release; };
+		D00000000000000000000048 = { isa = XCBuildConfiguration; baseConfigurationReference = B100000000000000000000EC; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_WKApplication = YES; INFOPLIST_KEY_WKWatchOnly = NO; INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(ROUTIVIO_COMPANION_BUNDLE_ID)"; INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Find departure boards near your watch."; INFOPLIST_KEY_CFBundleDisplayName = Routivio; MARKETING_VERSION = 1.0; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "$(ROUTIVIO_WATCH_BUNDLE_ID)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "watchos watchsimulator"; SDKROOT = watchos; WATCHOS_DEPLOYMENT_TARGET = 10.0; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 4;}; name = Debug; };
+		D00000000000000000000049 = { isa = XCBuildConfiguration; baseConfigurationReference = B100000000000000000000EC; buildSettings = {CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_WKApplication = YES; INFOPLIST_KEY_WKWatchOnly = NO; INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(ROUTIVIO_COMPANION_BUNDLE_ID)"; INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "Find departure boards near your watch."; INFOPLIST_KEY_CFBundleDisplayName = Routivio; MARKETING_VERSION = 1.0; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "$(ROUTIVIO_WATCH_BUNDLE_ID)"; SKIP_INSTALL = YES; SUPPORTED_PLATFORMS = "watchos watchsimulator"; SDKROOT = watchos; WATCHOS_DEPLOYMENT_TARGET = 10.0; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 4;}; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -356,6 +408,8 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		D0000000000000000000000B = { isa = XCConfigurationList; buildConfigurations = (D0000000000000000000000D, D0000000000000000000000E, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		D00000000000000000000047 = { isa = XCConfigurationList; buildConfigurations = (D00000000000000000000048, D00000000000000000000049, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = A10000000000000000000001 /* Project object */;

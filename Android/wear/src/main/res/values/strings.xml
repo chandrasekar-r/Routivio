@@ -1,0 +1,8 @@
+<resources>
+    <string name="location_unavailable">Location unavailable</string>
+    <string name="locating">Finding nearby stops…</string>
+    <string name="no_nearby_boards">No nearby departure boards</string>
+    <string name="loading">Loading…</string>
+    <string name="no_departures">No upcoming departures</string>
+    <string name="data_unavailable">Transit data unavailable</string>
+</resources>

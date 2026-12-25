@@ -73,6 +73,12 @@ struct Atlas: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: 620)
         }
+        .onOpenURL { url in
+            guard url.scheme == "routivio", url.host == "stop",
+                  let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value
+            else { return }
+            feed.openSavedStop(id: id)
+        }
         .preferredColorScheme(.dark).tint(.lime).foregroundStyle(.white)
         .buttonStyle(Keycap())
         .sheet(item: $feed.activeSheet) { page in

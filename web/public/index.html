@@ -12,6 +12,7 @@
   <meta property="og:image" content="https://routivio.rclabs.in/assets/berlin.webp">
   <meta property="og:url" content="https://routivio.rclabs.in/">
   <link rel="icon" href="/assets/mark.png" type="image/png">
+  <link rel="manifest" href="/manifest.webmanifest">
   <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/vendor/maplibre-gl.css">
@@ -30,6 +31,11 @@
   </div>
 </header>
 <main id="top">
+  <section id="shared-transit" hidden aria-live="polite">
+    <h2>Shared transit details</h2>
+    <a hidden>Show latest reported position on the map</a>
+    <ol></ol>
+  </section>
   <section class="hero layout" aria-labelledby="hero-title">
     <div class="hero-copy">
       <p class="eyebrow"><span class="route-symbol" aria-hidden="true"></span> Public transport, in motion</p>
@@ -161,5 +167,6 @@
 <script src="/vendor/maplibre-gl.js" defer></script>
 <script src="/consists.js" defer></script>
 <script src="/app.js" defer></script>
+<script src="/shared.js" type="module"></script>
 </body>
 </html>

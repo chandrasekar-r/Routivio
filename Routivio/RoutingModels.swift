@@ -48,6 +48,7 @@ struct RouteLeg: Identifiable, Hashable {
     let instructions: [String]
     let stopoverCount: Int
     let delay: Int?
+    var tripID: String?
 
     var duration: TimeInterval? {
         guard let departure, let arrival else { return nil }
@@ -69,6 +70,17 @@ struct RouteSuggestion: Identifiable, Hashable {
     let transfers: Int
     let legs: [RouteLeg]
     let coordinates: [Coordinate]
+
+    func nextRide(at time: Date) -> RouteLeg? {
+        legs.first { $0.kind == .transit && ($0.departure ?? .distantPast) >= time }
+    }
+
+    func transferTime(before leg: RouteLeg) -> TimeInterval? {
+        guard let index = legs.firstIndex(of: leg), let departure = leg.departure,
+              let previous = legs[..<index].last(where: { $0.kind == .transit }),
+              let arrival = previous.arrival else { return nil }
+        return max(0, departure.timeIntervalSince(arrival))
+    }
 
     var lineNames: [String] {
         var seen = Set<String>()
@@ -110,6 +122,15 @@ struct JourneysResponseDTO: Decodable {
 struct JourneyDTO: Decodable {
     let legs: [JourneyLegDTO]
 
+    func avoidsLiftOutages(_ affected: Set<String>) -> Bool {
+        let transit = legs.filter { $0.walking != true && $0.line != nil }
+        return !transit.isEmpty && transit.allSatisfy { leg in
+            guard let from = leg.origin.id, let to = leg.destination.id,
+                  from.matchesVBBStationID, to.matchesVBBStationID else { return false }
+            return !affected.contains(from) && !affected.contains(to)
+        }
+    }
+
     func model(origin: Coordinate, destination: Coordinate) -> RouteSuggestion? {
         let routeLegs = legs.enumerated().map { $0.element.model(index: $0.offset) }
         guard !routeLegs.isEmpty,
@@ -139,6 +160,7 @@ struct JourneyDTO: Decodable {
 
 struct JourneyLegDTO: Decodable {
     let origin: JourneyPointDTO
+    let tripId: String?
     let destination: JourneyPointDTO
     let departure: String?
     let arrival: String?
@@ -178,12 +200,14 @@ struct JourneyLegDTO: Decodable {
             coordinates: path.count >= 2 ? path : fallback,
             instructions: [],
             stopoverCount: stopovers?.count ?? 0,
-            delay: departureDelay
+            delay: departureDelay,
+            tripID: tripId
         )
     }
 }
 
 struct JourneyPointDTO: Decodable {
+    let id: String?
     let name: String?
     let address: String?
     let location: LocationDTO?

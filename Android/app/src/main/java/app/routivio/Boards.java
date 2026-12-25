@@ -41,7 +41,7 @@ final class Boards {
         }
         return MappedStops.nearby(center,source);
     }
-    private static List<Stop> scheduledStops(Geo center) throws Exception {
+    static List<Stop> scheduledStops(Geo center) throws Exception {
         boolean berlin=center.berlin();
         double lat=center.lat(),lon=center.lon(),dx=.018/Math.cos(Math.toRadians(lat));
         String url=berlin?Transit.VBB+"locations/nearby?latitude="+lat+"&longitude="+lon+"&results=25&distance=2000&stops=true&poi=false&language=en":
@@ -66,14 +66,38 @@ final class Boards {
     }
     static List<String> departures(Stop stop) throws Exception {
         if(stop.mapped!=null)return Collections.emptyList();
+        return departureRows(departureData(stop), stop.berlin, false);
+    }
+
+    static JSONArray departureData(Stop stop) throws Exception {
+        return departureData(stop, 0);
+    }
+
+    static JSONArray departureData(Stop stop, int timeout) throws Exception {
         String id=Uri.encode(stop.id);
         String url=stop.berlin?Transit.VBB+"stops/"+id+"/departures?duration=60&results=25&remarks=true&language=en":
                 Transit.EU+"stoptimes?n=25&stopId="+id;
-        JSONArray list=((JSONObject)Transit.fetch(url)).getJSONArray(stop.berlin?"departures":"stopTimes");
+        Object response = timeout > 0 ? Transit.fetch(url, timeout, timeout) : Transit.fetch(url);
+        return ((JSONObject) response).getJSONArray(stop.berlin?"departures":"stopTimes");
+    }
+
+    static Instant departureTime(JSONObject event, boolean vbb) {
+        JSONObject place = vbb ? event : event.optJSONObject("place");
+        if (place == null) return null;
+        boolean cancelled = event.optBoolean("cancelled") || event.optBoolean("tripCancelled") || place.optBoolean("cancelled");
+        String live = Transit.value(place, vbb ? "when" : "departure");
+        String planned = Transit.value(place, vbb ? "plannedWhen" : "scheduledDeparture");
+        try { return Instant.parse((cancelled || live.isEmpty()) && !planned.isEmpty() ? planned : live); }
+        catch (DateTimeException error) { return null; }
+    }
+
+    static List<String> departureRows(JSONArray list, boolean berlin, boolean upcomingOnly) throws JSONException {
         List<String> rows=new ArrayList<>();
         for(int i=0;i<list.length();i++){
             JSONObject e=list.getJSONObject(i);
-            rows.add(departureRow(e, stop.berlin));
+            Instant scheduled = departureTime(e, berlin);
+            if (!upcomingOnly || scheduled != null && !scheduled.isBefore(Instant.now()))
+                rows.add(departureRow(e, berlin));
         }
         return rows;
     }
@@ -102,17 +126,100 @@ final class Boards {
         return row.toString();
     }
 
-    static List<Journey> routes(Geo from,Geo to) throws Exception {
+    static List<String> tripStops(JSONObject trip, boolean europe) {
+        List<String> rows = new ArrayList<>();
+        JSONArray entries = new JSONArray();
+        if (europe) {
+            JSONArray legs = trip.optJSONArray("legs");
+            for (int i = 0; legs != null && i < legs.length(); i++) {
+                JSONObject leg = legs.optJSONObject(i);
+                if (leg == null) continue;
+                if (i == 0) entries.put(leg.optJSONObject("from"));
+                JSONArray stops = leg.optJSONArray("intermediateStops");
+                for (int j = 0; stops != null && j < stops.length(); j++) entries.put(stops.optJSONObject(j));
+                entries.put(leg.optJSONObject("to"));
+            }
+        } else {
+            JSONArray stops = trip.optJSONArray("stopovers");
+            if (stops != null) entries = stops;
+        }
+        for (int i = 0; i < entries.length(); i++) {
+            JSONObject entry = entries.optJSONObject(i);
+            if (entry == null) continue;
+            JSONObject stop = europe ? entry : entry.optJSONObject("stop");
+            if (stop == null) continue;
+            String name = Transit.value(stop, "name");
+            if (name.isEmpty()) continue;
+            String at = Transit.value(entry, "departure");
+            if (at.isEmpty()) at = Transit.value(entry, "arrival");
+            if (at.isEmpty()) at = Transit.value(entry, europe ? "scheduledDeparture" : "plannedDeparture");
+            String platform = Transit.value(entry, europe ? "track" : "departurePlatform");
+            if (platform.isEmpty()) platform = Transit.value(entry, "arrivalPlatform");
+            rows.add(time(at) + "  " + name + (platform.isEmpty() ? "" : " · Platform " + platform)
+                    + (entry.optBoolean("cancelled") ? " · Cancelled" : ""));
+        }
+        return rows;
+    }
+
+    static Journey direct(Geo from, Geo to, boolean driving) throws Exception {
+        String mode = driving ? "CAR" : "WALK";
+        String url = Transit.EU + "plan?fromPlace=" + from.pair() + "&toPlace=" + to.pair()
+                + "&directModes=" + mode + "&transitModes=";
+        return directJourney((JSONObject) Transit.fetch(url), mode);
+    }
+
+    static Journey directJourney(JSONObject result, String mode) throws Exception {
+        JSONArray direct = result.getJSONArray("direct");
+        for (int i = 0; i < direct.length(); i++) {
+            JSONObject leg = direct.getJSONObject(i).getJSONArray("legs").getJSONObject(0);
+            if (!mode.equals(leg.optString("mode"))) continue;
+            Geo.Path path = Geo.decode(leg.getJSONObject("legGeometry").getString("points"), 1e6);
+            long minutes = Math.max(1, Math.round(leg.optDouble("duration") / 60));
+            StringBuilder description = new StringBuilder(minutes + " min · " + Math.round(leg.optDouble("distance")) + " m");
+            JSONArray steps = leg.optJSONArray("steps");
+            for (int j = 0; steps != null && j < steps.length(); j++) {
+                JSONObject step = steps.getJSONObject(j);
+                long distance = Math.round(step.optDouble("distance", 0));
+                if (distance == 0) continue;
+                String direction = step.optString("relativeDirection", "CONTINUE").toLowerCase(Locale.ROOT).replace('_', ' ');
+                String street = Transit.value(step, "streetName");
+                description.append("\n").append(Character.toUpperCase(direction.charAt(0))).append(direction.substring(1));
+                if (!street.isEmpty()) description.append(" · ").append(street);
+                description.append(" · ").append(distance).append(" m");
+            }
+            return new Journey(description.toString(), Arrays.asList(path.points));
+        }
+        throw new java.io.IOException("No route for this travel mode");
+    }
+
+    static boolean avoidsLiftOutages(JSONArray legs, Set<String> outages) throws JSONException {
+        boolean transit = false;
+        for (int i = 0; i < legs.length(); i++) {
+            JSONObject leg = legs.getJSONObject(i);
+            if (leg.optBoolean("walking") || leg.optJSONObject("line") == null) continue;
+            transit = true;
+            String from = leg.getJSONObject("origin").optString("id");
+            String to = leg.getJSONObject("destination").optString("id");
+            if (!LiftOutages.supports(from) || !LiftOutages.supports(to) || outages.contains(from) || outages.contains(to))
+                return false;
+        }
+        return transit;
+    }
+
+    static List<Journey> routes(Geo from,Geo to,boolean stepFree) throws Exception {
         boolean berlin=from.berlin() && to.berlin();
+        if (stepFree && !berlin) return Collections.emptyList();
+        Set<String> outages = stepFree ? LiftOutages.all().keySet() : Collections.emptySet();
         String url=berlin?Transit.VBB+"journeys?from.latitude="+from.lat()+"&from.longitude="+from.lon()+
                 "&from.address=Start&to.latitude="+to.lat()+"&to.longitude="+to.lon()+
                 "&to.address=Destination&results=4&polylines=true&remarks=false&language=en":
                 Transit.EU+"plan?fromPlace="+from.pair()+"&toPlace="+to.pair();
+        if (stepFree) url += "&accessibility=complete";
         JSONArray journeys=((JSONObject)Transit.fetch(url)).getJSONArray(berlin?"journeys":"itineraries");
         List<Journey> results=new ArrayList<>();
         for(int i=0;i<Math.min(6,journeys.length());i++){
             JSONArray legs=journeys.getJSONObject(i).getJSONArray("legs");
-            if(legs.length()==0)continue;
+            if(legs.length()==0 || stepFree && !avoidsLiftOutages(legs, outages))continue;
             StringBuilder description=new StringBuilder(time(legs.getJSONObject(0).optString(berlin?"departure":"startTime")))
                     .append(" – ").append(time(legs.getJSONObject(legs.length()-1).optString(berlin?"arrival":"endTime")));
             List<Geo> path=new ArrayList<>();path.add(from);

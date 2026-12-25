@@ -30,10 +30,27 @@ extension Station {
                     }.row()
                 }
                 Button {
-                    feed.isFollowingUser = false
-                    feed.followedVehicleID = bus.id
+                    feed.startFollowing(bus, exit: nil)
                     feed.activeSheet = nil
                 } label: { Label("Follow vehicle",systemImage:"location.north.fill").primaryAction() }
+                if let details, let next = details.stopovers.firstIndex(where: { $0.stopID == bus.nextStop?.stopID }) {
+                    let exits = Array(details.stopovers.dropFirst(next).filter { !$0.isCancelled }.enumerated())
+                    if !exits.isEmpty {
+                        Menu("Choose where to get off") {
+                            ForEach(exits, id: \.offset) { _, stop in
+                                Button(stop.name) {
+                                    feed.startFollowing(bus, exit: stop)
+                                    feed.activeSheet = nil
+                                }
+                            }
+                        }.row()
+                    }
+                }
+            }
+            if let id = live?.id ?? details?.id {
+                ShareLink(item: transitShareURL(kind: live == nil ? "trip" : "vehicle", id: id)) {
+                    Label(live == nil ? "Share trip" : "Share vehicle", systemImage: "square.and.arrow.up").row()
+                }
             }
             Button { feed.focusOnSelectedTrip() } label: {
                 Label("Show trip on map",systemImage:"map").frame(maxWidth:.infinity,minHeight:44)

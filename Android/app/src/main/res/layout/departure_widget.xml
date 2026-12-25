@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools" tools:ignore="Overdraw"
+    android:id="@+id/departure_widget"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="12dp" android:background="#071123">
+    <TextView android:id="@+id/widget_stop" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textColor="#C2FA32" android:textStyle="bold"
+        android:maxLines="1" android:textSize="16sp" />
+    <TextView android:id="@+id/widget_board" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textColor="#FFFFFF" android:maxLines="5"
+        android:textSize="13sp" android:layout_marginTop="6dp" />
+    <TextView android:id="@+id/widget_updated" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:textColor="#BBC7D9"
+        android:textSize="11sp" android:layout_marginTop="6dp" />
+</LinearLayout>

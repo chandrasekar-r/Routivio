@@ -8,6 +8,7 @@ struct Station: View {
     @ObservedObject var gps: LocationManager
     let lens: Lens
     @State var query = ""
+    @State private var liftResult: Result<[LiftOutage], Error>?
     var useMapCenter: Bool {
         guard let gps = gps.coordinate else { return true }
         let center = feed.visibleRegion.center
@@ -94,11 +95,22 @@ struct Station: View {
         Button { feed.selectLine(nil); feed.activeSheet = nil } label: {
             Label("Show all visible lines",systemImage:"square.stack.3d.up").primaryAction()
         }
+        if !feed.savedLines.isEmpty {
+            Text("Saved lines").font(.headline)
+            ForEach(feed.savedLines) { line in
+                HStack {
+                    Button { feed.selectLine(line); feed.activeSheet = nil } label: { Ticket(line: line) }
+                    Spacer()
+                    saveLineButton(line)
+                }.row()
+            }
+        }
         let matches = feed.activeLines.filter {
             query.isEmpty || ($0.displayName+" "+($0.operatorName ?? "")).localizedCaseInsensitiveContains(query)
         }
         caption("\(matches.count) lines in this view · Adjust the map or modes to see more.")
         ForEach(matches) { line in
+            HStack {
             Button { feed.selectLine(line); feed.activeSheet = nil } label: {
                 HStack {
                     Ticket(line:line)
@@ -114,10 +126,27 @@ struct Station: View {
                     Image(systemName:feed.selectedLineID == line.id ? "checkmark.circle.fill" : "chevron.right").foregroundStyle(Color.lime)
                 }.row()
             }
+            saveLineButton(line)
+            }
         }
     }
 
+    private func saveLineButton(_ line: TransitLine) -> some View {
+        let saved = feed.savedLines.contains { $0.id == line.id }
+        return Button { feed.toggleSavedLine(line) } label: {
+            Image(systemName: saved ? "star.fill" : "star").foregroundStyle(Color.lime).frame(width: 44, height: 44)
+        }.accessibilityLabel(saved ? "Remove saved \(line.displayName)" : "Save \(line.displayName)")
+    }
+
     @ViewBuilder var nearby: some View {
+        if !feed.savedStops.isEmpty {
+            Text("Saved stops").font(.headline)
+            ForEach(feed.savedStops) { stop in
+                Button { feed.openStop(stop) } label: {
+                    Label(stop.name, systemImage: "star.fill").row()
+                }
+            }
+        }
         caption(useMapCenter ? "Within 2 km of map center" : "Within 2 km of you")
         if feed.isLoadingNearby { ProgressView() }
         else if feed.nearbyStops.isEmpty { Text("No stops nearby. Move the map and try again.") }
@@ -158,6 +187,41 @@ struct Station: View {
     }
 
     @ViewBuilder var departures: some View {
+        if let stop = feed.selectedStop {
+            let saved = feed.savedStops.contains { $0.id == stop.id }
+            Button { feed.toggleSavedStop(stop) } label: {
+                Label(saved ? "Remove saved stop" : "Save stop", systemImage: saved ? "star.fill" : "star").row()
+            }
+            if stop.id.matchesVBBStationID || stop.id.hasPrefix("eu:") {
+                ShareLink(item: transitShareURL(kind: "stop", id: stop.id)) {
+                    Label("Share stop", systemImage: "square.and.arrow.up").row()
+                }
+            }
+            if stop.id.matchesVBBStationID {
+                VStack(alignment: .leading, spacing: 6) {
+                    switch liftResult {
+                    case .success(let outages):
+                        if outages.isEmpty { caption("No lift outages reported for this stop") }
+                        ForEach(outages.indices, id: \.self) { index in
+                            Label(outages[index].description, systemImage: "exclamationmark.triangle")
+                                .font(.subheadline).foregroundStyle(.orange)
+                        }
+                    case .failure: caption("Lift status unavailable")
+                    case nil: caption("Checking lift outages…")
+                    }
+                    Link("BrokenLifts · VBB and Sozialhelden", destination: URL(string: "https://brokenlifts.org/")!)
+                        .font(.caption)
+                }.task(id: stop.id) {
+                    liftResult = nil
+                    do { liftResult = .success(try await feed.liftStatus.outages(stationID: stop.id)) }
+                    catch { if !Task.isCancelled { liftResult = .failure(error) } }
+                }
+            }
+        }
+        if let cached = feed.cachedDeparturesAt {
+            Label { Text("Last updated at ") + Text(cached, style: .time) } icon: { Image(systemName: "wifi.slash") }
+                .font(.caption).foregroundStyle(.orange)
+        }
         Button { feed.activeSheet = .nearby } label: { Label("Nearby stops", systemImage:"chevron.left").foregroundStyle(Color.lime).frame(minHeight:40) }
         if let stop = feed.selectedStop, let lines = stop.mappedLines {
             if !lines.isEmpty {

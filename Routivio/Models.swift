@@ -66,7 +66,7 @@ enum TransitProduct: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
-struct TransitLine: Identifiable, Hashable, Sendable {
+struct TransitLine: Identifiable, Hashable, Sendable, Codable {
     let id: String
     let name: String
     let product: TransitProduct
@@ -126,7 +126,7 @@ struct VehiclePath: Identifiable, Hashable, Sendable {
     let coordinates: [Coordinate]
 }
 
-struct NearbyStop: Identifiable, Hashable, Sendable {
+struct NearbyStop: Identifiable, Hashable, Sendable, Codable {
     let id: String
     var mappedLines: String? = nil
     var frequencyBoard: Bool { id.hasPrefix("local:freq") }
@@ -137,7 +137,7 @@ struct NearbyStop: Identifiable, Hashable, Sendable {
     let products: Set<TransitProduct>
 }
 
-struct Departure: Identifiable, Hashable, Sendable {
+struct Departure: Identifiable, Hashable, Sendable, Codable {
     let id: String
     let tripID: String
     let line: TransitLine
@@ -376,8 +376,8 @@ enum MappedStops {
     }
 }
 
-struct ServiceInformation: Hashable, Sendable {
-    enum Occupancy: String, Hashable, Sendable {
+struct ServiceInformation: Hashable, Sendable, Codable {
+    enum Occupancy: String, Hashable, Sendable, Codable {
         case low, medium, high
         var label: String { rawValue.capitalized + " occupancy expected" }
     }
