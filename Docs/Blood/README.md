@@ -170,6 +170,28 @@ The first production slice was integrated after the research:
   BVG→VBB failover/cooldown and 5 s poll schedule, URLSession, and trip polyline hydration (radar
   requests use `polylines=false`). That is the planned Phase 1 boundary; the next slice is Phase 2.
 
+## 3.2 Performance — measured: decode ~1.8× faster, end-to-end ≈1.00×
+
+A microbenchmark of the Phase 1 radar path on the live 22.7 KB sample (500–1000 iterations after
+warm-up, `swiftc -O`, Blood `--release`; details in [`../../Blood/bench/README.md`](../../Blood/bench/README.md)):
+
+| Stage | Median |
+| --- | ---: |
+| Swift JSONDecoder decode | 227 µs |
+| Swift map + filter | 5385 µs |
+| Swift full path | 5599 µs |
+| Blood C decode (decode + map + filter) | 121 µs |
+| Swift decode of Blood response JSON | 90 µs |
+| Blood full path | 5577 µs |
+| **End-to-end speedup** | **1.00×** |
+
+So **Phase 1 delivers no measurable app-level speedup** — it is performance-neutral by design. The
+Blood decode itself is ~1.8× faster than `JSONDecoder`, but decode is only ~4% of the work: ~5.3 ms
+is Swift model mapping dominated by `DateParser` (`ISO8601DateFormatter` four times per stopover),
+and the JSON boundary adds ~90 µs to decode the Blood response. Bigger wins would come from moving
+that mapping/date parsing into Blood and returning epoch numbers; even then it is milliseconds on
+a 5 s poll where network RTT dominates.
+
 ## 4. Recommendation and plan
 
 ### Decision after the spikes
