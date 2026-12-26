@@ -1,0 +1,395 @@
+/// Pure Routivio Berlin radar decode: raw transport.rest radar JSON -> the
+/// vehicles the map needs. No I/O, no Foundation; std.json only.
+///
+/// The Swift side owns URLSession, the 5 s poll and the BVG->VBB failover.
+/// This module owns: root shape (object or empty array), timestamp freshness,
+/// movement -> vehicle mapping, viewport clipping and the service-info
+/// (occupancy + notices) reduction.
+namespace routivio_radar;
+
+@derive(Copy, std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct GeoPoint {
+    latitude: f64
+    longitude: f64
+}
+
+/// The JSON request from Swift. `body` is the raw radar response text.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Request {
+    body: str
+    prefix: str = ""
+    now: f64 = 0.0
+    corners: Vec<GeoPoint> = []
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Operator { name: Option<str> = Option.None }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct LineColor { bg: Option<str> = Option.None }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Line {
+    id: str
+    name: Option<str> = Option.None
+    product: Option<str> = Option.None
+    productName: Option<str> = Option.None
+    @std.Json(rename: "operator") op: Option<Operator> = Option.None
+    color: Option<LineColor> = Option.None
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Remark {
+    @std.Json(rename: "type") kind: Option<str> = Option.None
+    code: Option<str> = Option.None
+    summary: Option<str> = Option.None
+    text: Option<str> = Option.None
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Stop {
+    id: str
+    name: str
+    location: Option<GeoPoint> = Option.None
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Stopover {
+    occupancy: Option<str> = Option.None
+    remarks: Option<Vec<Remark>> = Option.None
+    cancelled: Option<bool> = Option.None
+    plannedArrivalPlatform: Option<str> = Option.None
+    plannedDeparturePlatform: Option<str> = Option.None
+    stop: Option<Stop> = Option.None
+    arrival: Option<str> = Option.None
+    plannedArrival: Option<str> = Option.None
+    arrivalDelay: Option<i64> = Option.None
+    departure: Option<str> = Option.None
+    plannedDeparture: Option<str> = Option.None
+    departureDelay: Option<i64> = Option.None
+    arrivalPlatform: Option<str> = Option.None
+    departurePlatform: Option<str> = Option.None
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Movement {
+    occupancy: Option<str> = Option.None
+    remarks: Option<Vec<Remark>> = Option.None
+    direction: Option<str> = Option.None
+    tripId: str
+    line: Line
+    location: Option<GeoPoint> = Option.None
+    nextStopovers: Option<Vec<Stopover>> = Option.None
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct RadarRoot {
+    movements: Vec<Movement>
+    realtimeDataUpdatedAt: Option<i64> = Option.None
+}
+
+/// Wire shapes back to Swift (camelCase keys, null for absent optionals).
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct OutLine {
+    id: str
+    name: str
+    product: str
+    operatorName: Option<str>
+    colorHex: Option<str>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct OutStopover {
+    id: str
+    @std.Json(rename: "stopID") stopID: str
+    name: str
+    latitude: Option<f64>
+    longitude: Option<f64>
+    arrival: Option<str>
+    plannedArrival: Option<str>
+    departure: Option<str>
+    plannedDeparture: Option<str>
+    arrivalDelay: Option<i64>
+    departureDelay: Option<i64>
+    platform: Option<str>
+    plannedPlatform: Option<str>
+    occupancy: Option<str>
+    notices: Vec<str>
+    cancelled: bool
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct OutVehicle {
+    id: str
+    line: OutLine
+    direction: str
+    latitude: f64
+    longitude: f64
+    nextStopovers: Vec<OutStopover>
+    occupancy: Option<str>
+    notices: Vec<str>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Response {
+    status: str
+    updatedAt: Option<i64> = Option.None
+    movements: u64 = 0
+    vehicles: Vec<OutVehicle> = []
+}
+
+/// Outcome names shared with Swift: ok | stale | decodeFailed | badRequest.
+pub const STATUS_OK: str = "ok"
+pub const STATUS_STALE: str = "stale"
+pub const STATUS_DECODE_FAILED: str = "decodeFailed"
+pub const STATUS_BAD_REQUEST: str = "badRequest"
+
+priv fn response_json(status: str, updated: Option<i64>, movements: u64, move vehicles: Vec<OutVehicle>) -> str {
+    return std.json.encode<Response>(Response { status: status.clone(), updatedAt: updated, movements: movements, vehicles: vehicles })
+}
+
+priv fn failure(status: str) -> str {
+    return std.json.encode<Response>(Response { status: status.clone(), updatedAt: Option.None, movements: 0u64, vehicles: [] })
+}
+
+/// A service occupancy from the API: only low/medium/high are known.
+priv fn known_occupancy(raw: str) -> Option<str> {
+    let value: str = raw.trim().ascii_lower_str()
+    if value == "low" || value == "medium" || value == "high" { return .Some(value) }
+    return .None
+}
+
+priv fn remark_occupancy(code: str) -> Option<str> {
+    if code == "text.occup.loc.max.11" { return .Some("low".clone()) }
+    if code == "text.occup.loc.max.12" { return .Some("medium".clone()) }
+    if code == "text.occup.loc.max.13" { return .Some("high".clone()) }
+    return .None
+}
+
+priv fn excluded_remark(code: str) -> bool {
+    return code.starts_with("OPERATOR") || code.starts_with("text.occup.")
+}
+
+priv fn excluded_type(kind: str) -> bool {
+    if kind == "local-fare-zone" { return true }
+    if kind == "foreign-id" { return true }
+    if kind == "stop-dhid" { return true }
+    if kind == "stop-website" { return true }
+    if kind == "transit-authority" { return true }
+    return false
+}
+
+priv fn remark_notice(r: Remark) -> Option<str> {
+    let code: str = match r.code { .Some(v) => v, .None => "".clone() }
+    if remark_occupancy(code).is_some() { return .None }
+    if excluded_remark(code) { return .None }
+    let kind: str = match r.kind { .Some(v) => v, .None => "".clone() }
+    if excluded_type(kind) { return .None }
+    let summary: str = match r.summary { .Some(v) => v.trim(), .None => "".clone() }
+    let text: str = match r.text { .Some(v) => v.trim(), .None => "".clone() }
+    let message: str = if text.len() > 0u64 { text } else { summary }
+    if message.len() == 0u64 { return .None }
+    return .Some(message.clone())
+}
+
+/// Swift `serviceInformation(occupancy, remarks)`.
+priv fn service_information(occupancy: Option<str>, remarks: Option<Vec<Remark>>) -> (Option<str>, Vec<str>) {
+    let occ: Option<str> = match occupancy {
+        .Some(raw) => known_occupancy(raw),
+        .None => Option.None,
+    }
+    let notices: Vec<str> = []
+    match remarks {
+        .Some(list) => {
+            for r in list {
+                if occ.is_none() {
+                    match r.code {
+                        .Some(code) => {
+                            match remark_occupancy(code) { .Some(v) => { occ = .Some(v) }, .None => () }
+                        },
+                        .None => (),
+                    }
+                }
+            }
+            for r in list {
+                match remark_notice(r) {
+                    .Some(message) => {
+                        let seen: bool = false
+                        for old in notices { if old == message { seen = true } }
+                        if !seen { notices.push(message) }
+                    },
+                    .None => (),
+                }
+            }
+        },
+        .None => (),
+    }
+    return (occ, notices)
+}
+
+priv fn bounds_of(corners: Vec<GeoPoint>) -> (f64, f64, f64, f64) {
+    let north: f64 = corners[0].latitude
+    let south: f64 = corners[0].latitude
+    let east: f64 = corners[0].longitude
+    let west: f64 = corners[0].longitude
+    for c in corners {
+        if c.latitude > north { north = c.latitude }
+        if c.latitude < south { south = c.latitude }
+        if c.longitude > east { east = c.longitude }
+        if c.longitude < west { west = c.longitude }
+    }
+    return (north, south, east, west)
+}
+
+/// Mirrors Swift `RadarViewport.contains`: bounds then the four polygon edges.
+priv fn viewport_contains(corners: Vec<GeoPoint>, lat: f64, lon: f64) -> bool {
+    let (north, south, east, west) = bounds_of(corners)
+    if lat < south || lat > north || lon < west || lon > east { return false }
+    let positive: bool = false
+    let negative: bool = false
+    let n: u64 = corners.len()
+    if n < 3u64 { return false }
+    for i in 0..n {
+        let a: GeoPoint = corners[i]
+        let b: GeoPoint = corners[(i + 1u64) % n]
+        let cross: f64 = (b.longitude - a.longitude) * (lat - a.latitude) - (b.latitude - a.latitude) * (lon - a.longitude)
+        if cross > 0.0 { positive = true }
+        if cross < 0.0 { negative = true }
+        if positive && negative { return false }
+    }
+    return true
+}
+
+priv fn out_line(move line: Line) -> OutLine {
+    let line_name: str = match line.name {
+        .Some(v) => v.clone(),
+        .None => match line.productName {
+            .Some(v) => v.clone(),
+            .None => "Route".clone(),
+        },
+    }
+    let product: str = match line.product { .Some(v) => v.clone(), .None => "".clone() }
+    let operator_name: Option<str> = match line.op {
+        .Some(o) => match o.name { .Some(v) => .Some(v.clone()), .None => Option.None },
+        .None => Option.None,
+    }
+    let color_hex: Option<str> = match line.color {
+        .Some(c) => match c.bg { .Some(v) => .Some(v.clone()), .None => Option.None },
+        .None => Option.None,
+    }
+    return OutLine { id: line.id.clone(), name: line_name, product: product, operatorName: operator_name, colorHex: color_hex }
+}
+
+priv fn out_stopover(move s: Stopover) -> Option<OutStopover> {
+    let .Some(stop) = s.stop else { return Option.None }
+    let lat: Option<f64> = match stop.location { .Some(p) => .Some(p.latitude), .None => Option.None }
+    let lon: Option<f64> = match stop.location { .Some(p) => .Some(p.longitude), .None => Option.None }
+    let platform: Option<str> = match s.departurePlatform {
+        .Some(v) => .Some(v),
+        .None => s.arrivalPlatform,
+    }
+    let planned_platform: Option<str> = match s.plannedDeparturePlatform {
+        .Some(v) => .Some(v),
+        .None => s.plannedArrivalPlatform,
+    }
+    let (occ, notices) = service_information(s.occupancy, s.remarks)
+    let cancelled: bool = match s.cancelled { .Some(v) => v, .None => false }
+    let suffix: str = match s.arrival {
+        .Some(v) => v,
+        .None => match s.departure {
+            .Some(v) => v,
+            .None => match s.plannedArrival {
+                .Some(v) => v,
+                .None => match s.plannedDeparture {
+                    .Some(v) => v,
+                    .None => "stop".clone(),
+                },
+            },
+        },
+    }
+    let id: str = "${stop.id}-${suffix}"
+    return .Some(OutStopover {
+        id: id, stopID: stop.id.clone(), name: stop.name.clone(),
+        latitude: lat, longitude: lon,
+        arrival: s.arrival, plannedArrival: s.plannedArrival,
+        departure: s.departure, plannedDeparture: s.plannedDeparture,
+        arrivalDelay: s.arrivalDelay, departureDelay: s.departureDelay,
+        platform: platform, plannedPlatform: planned_platform,
+        occupancy: occ, notices: notices, cancelled: cancelled,
+    })
+}
+
+priv fn out_vehicle(move m: Movement, prefix: str) -> Option<OutVehicle> {
+    let .Some(location) = m.location else { return Option.None }
+    let line: OutLine = out_line(move m.line)
+    let direction: str = match m.direction { .Some(v) => v.clone(), .None => "Direction unavailable".clone() }
+    let stops: Vec<OutStopover> = []
+    match m.nextStopovers {
+        .Some(list) => {
+            for s in list {
+                match out_stopover(s.clone()) { .Some(v) => stops.push(v), .None => () }
+            }
+        },
+        .None => (),
+    }
+    let (occ, notices) = service_information(m.occupancy, m.remarks)
+    let id: str = "${prefix}${m.tripId}"
+    return .Some(OutVehicle {
+        id: id, line: line, direction: direction,
+        latitude: location.latitude, longitude: location.longitude,
+        nextStopovers: stops, occupancy: occ, notices: notices,
+    })
+}
+
+/// Decode one radar response for `request`. Never fails: the status field says why.
+pub fn radar_decode(request_text: str) -> str {
+    let request: Request = std.json.decode<Request>(request_text) catch { _ => return failure(STATUS_BAD_REQUEST.clone()) }
+    let text: str = request.body.trim()
+    if text.len() == 0u64 { return failure(STATUS_DECODE_FAILED.clone()) }
+    let first: u8 = text.byte(0u64)
+    if first == '[' {
+        let empty: Vec<std.json.Value> = std.json.decode<Vec<std.json.Value>>(text) catch { _ => return failure(STATUS_DECODE_FAILED.clone()) }
+        if empty.len() == 0u64 {
+            return std.json.encode<Response>(Response { status: STATUS_OK.clone(), updatedAt: Option.None, movements: 0u64, vehicles: [] })
+        }
+        return failure(STATUS_DECODE_FAILED.clone())
+    }
+    let root: RadarRoot = std.json.decode<RadarRoot>(text) catch { _ => return failure(STATUS_DECODE_FAILED.clone()) }
+    let updated: Option<i64> = root.realtimeDataUpdatedAt
+    match updated {
+        .Some(ts) => {
+            let delta: f64 = request.now - ts.to_f64()
+            if delta > 300.0 || delta < -60.0 { return response_json(STATUS_STALE.clone(), updated, 0u64, []) }
+        },
+        .None => (),
+    }
+    let total: u64 = root.movements.len()
+    let all: u64 = 0u64
+    let kept: Vec<OutVehicle> = []
+    for m in root.movements {
+        let v: Option<OutVehicle> = out_vehicle(m.clone(), request.prefix)
+        match v {
+            .Some(vehicle) => {
+                all += 1u64
+                if viewport_contains(request.corners, vehicle.latitude, vehicle.longitude) { kept.push(vehicle) }
+            },
+            .None => (),
+        }
+    }
+    if total > 0u64 && all == 0u64 { return response_json(STATUS_DECODE_FAILED.clone(), updated, total, []) }
+    return response_json(STATUS_OK.clone(), updated, total, move kept)
+}

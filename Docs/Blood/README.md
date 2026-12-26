@@ -1,6 +1,6 @@
 # Rewriting Routivio in Blood — research, options and starting plan
 
-> Status: research complete (2026-12-26). This is the lead's synthesis; spike details live in
+> Status: Phase 0 research complete; **Phase 1 Berlin radar slice implemented** (2026-12-26). This is the lead's synthesis; spike details live in
 > [`porting-matrix.md`](porting-matrix.md), `Spikes/blood-native/FINDINGS.md`, `Spikes/blood-swift/FINDINGS.md`
 > and `Spikes/ui-ios/FINDINGS.md`. Numbers marked “planned” are estimates, not commitments.
 
@@ -139,6 +139,37 @@ Three independent spikes ran in parallel on 2026-12-26 against a clean checkout 
 - **`pkg/http`/TLS on iOS**; all networking in the proofs ran through Swift URLSession (A) or the host's `v.fetch` (B).
 - **Android / web ports** (out of scope today; Blood itself also targets Android arm64 and wasm).
 
+## 3.1 Phase 1 implemented — Berlin radar decode now runs in Blood (2026-12-26)
+
+The first production slice was integrated after the research:
+
+- **Blood package `Blood/RoutivioRadar`** — one explicit-schema function
+  `radar_decode(request string) -> string throws RoutivioRadarError` (C symbol `rv_radar_decode`).
+  `radar.blood` owns: root shape (object or `[]`), movement → stopover → vehicle mapping via
+  `std.json`, timestamp freshness, the `bvg:` prefix, line/operator/colour mapping, stopover ids,
+  dates, delays and platforms, occupancy + notices (remark codes), 4-corner trapezoid viewport
+  clipping, and statuses `ok | stale | decodeFailed | badRequest`. Six `blood test` cases cover
+  the live 22.7 KB sample and edge cases (empty, stale both sides, bad JSON, locationless, occupancy).
+- **Generated Swift package `Packages/RoutivioRadar`** — `blood_swift generate` + `package` from
+  the binding schema: a Swift 6 `radarDecode(_:) throws -> String` wrapper and a 2-slice (device +
+  simulator) XCFramework, linked into the Routivio target via a local Swift package reference in
+  `Routivio.xcodeproj`.
+- **Swift bridge `Routivio/RadarBlood.swift`** — encodes request JSON (body, prefix, `now`, viewport
+  corners), calls `RoutivioRadar.radarDecode`, maps response JSON to `Vehicle` / `Stopover` /
+  `ServiceInformation`. `TransitService` calls it through a small `RadarCoreBridge` hook; the
+  original Swift decoder remains the fallback and is what standalone checks use (they do not link
+  the package). `RoutivioApp.init` installs the bridge.
+- **Deployment target** raised 17.0 → 17.4 for the project + Routivio target (Blood's fixed iOS
+  floor); the widget stays 17.0. `Routivio/RadarBlood.swift` is the only new app source file.
+- **Verified:** `Blood/scripts/test.sh` → 6 pass · `Blood/scripts/build_package.sh` regenerates the
+  package · xcodebuild simulator build succeeds · app launches with `-BerlinPreview` and the log
+  reads `RoutivioRadar: Blood decoded 5 vehicles from 5 movements` · header reads `Live BVG · 5`
+  (an earlier poll: 8) · all six standalone Swift checks still pass. Screenshot:
+  [`assets/phase1-live-bvg.png`](assets/phase1-live-bvg.png).
+- **Still Swift for now:** UI-level line/mode/route filters (`AppViewModel.displayedVehicles`), the
+  BVG→VBB failover/cooldown and 5 s poll schedule, URLSession, and trip polyline hydration (radar
+  requests use `polylines=false`). That is the planned Phase 1 boundary; the next slice is Phase 2.
+
 ## 4. Recommendation and plan
 
 ### Decision after the spikes
@@ -164,7 +195,7 @@ Three independent spikes ran in parallel on 2026-12-26 against a clean checkout 
   `XDG_CACHE_HOME` because `~/.cache` is not writable in this sandbox; Homebrew is read-only.
   Toolchain is at `.blood-toolchain/bin/blood`.
 
-### Phase 1 — first useful Blood slice (est. 2–3 days)
+### Phase 1 — Berlin radar slice (✅ implemented 2026-12-26; see §3.1)
 **Goal: the Berlin radar live map with a line filter, on route A.**
 
 1. Extend `Spikes/blood-swift/routivio_core` into a real `RoutivioCore` package: `Coordinate`,
@@ -180,10 +211,14 @@ Three independent spikes ran in parallel on 2026-12-26 against a clean checkout 
 4. Wire it to one production consumer (the radar refresh path) behind a feature flag; keep the
    Swift decoder alongside until the simulator parity screenshot is clean.
 
-**Exit criteria:** Blood decode == Swift decode for the sample (ids incl. `bvg:`, line names/products,
+**Exit criteria (met):** Blood decode == Swift decode for the sample (ids incl. `bvg:`, line names/products,
 coords ≤1e-6, next stops); live Berlin feed → Blood → unchanged `Director` → animated vehicles;
 header reads `Live BVG · N`; line/mode filters agree with the count; `blood test` + `xcodebuild`
 green; the six existing standalone checks still pass.
+
+*What landed differs in two small ways:* the package is `Blood/RoutivioRadar` (a new explicit-schema
+package rather than an extension of the derived spike package), and the UI-level line/mode filter
+remained Swift on the Blood-decoded vehicles.
 
 ### Phase 2 — rest of the data layer (est. 2–4 days)
 Departures/trip/stop DTOs; Transitous decoders (`shape`, `EuropeWindow`, `map/stops`, `stoptimes`,
@@ -238,6 +273,11 @@ Blood path covers the core map workflow.
 | `Spikes/blood-swift/` | Route A proof: Blood `routivio_core`, generated XCFramework, SwiftUI demo app, FINDINGS.md |
 | `Spikes/blood-native/` | Route B proof: blood-native Routivio Berlin screen, FINDINGS.md, screenshots |
 | `Spikes/ui-ios/` | Route C proof: official `ui.ios.Surface` + UIKit host app, FINDINGS.md, screenshots |
+| `Blood/RoutivioRadar/` | **Phase 1** Blood source: decode, C shim, binding schema, 6 tests |
+| `Blood/scripts/` | `test.sh`, `build_package.sh` |
+| `Packages/RoutivioRadar/` | generated Swift 6 package + iOS XCFramework linked by `Routivio.xcodeproj` |
+| `Routivio/RadarBlood.swift` | Swift bridge to the generated RoutivioRadar module |
+| `Docs/Blood/assets/phase1-live-bvg.png` | live simulator screenshot (`Live BVG · 8`) |
 
 ## 7. References
 

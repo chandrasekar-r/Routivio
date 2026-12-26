@@ -1,0 +1,10 @@
+# RoutivioRadar — the Berlin radar decode boundary (2026-12-26).
+# One JSON request in, one JSON response out. See router.blood for the wire types.
+module RoutivioRadar
+header RoutivioRadar.h
+symbols rv_
+types rv_
+error RoutivioRadarError
+  1 bad_request
+  2 bad_result
+fn radar_decode(request string) -> string throws RoutivioRadarError as rv_radar_decode

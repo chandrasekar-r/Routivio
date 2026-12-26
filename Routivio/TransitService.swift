@@ -38,6 +38,19 @@ struct RadarUpdate: Sendable {
     let source: RadarSource
 }
 
+/// What the Blood RoutivioRadar module returned for one radar response.
+struct RadarCoreOutcome: Sendable {
+    enum Status: Sendable { case ok, stale, decodeFailed }
+    let status: Status
+    let updatedAt: Date?
+    let vehicles: [Vehicle]
+}
+
+/// Installed by RoutivioApp. When nil (the standalone checks) TransitService uses its Swift decoder.
+enum RadarCoreBridge {
+    static var decode: ((String, RadarViewport, RadarSource, Date) -> RadarCoreOutcome?)?
+}
+
 actor TransitService {
     let session: URLSession
     var europeCache: EuropeWindow?
@@ -91,8 +104,27 @@ actor TransitService {
             URLQueryItem(name: "language", value: "en"),
             URLQueryItem(name: "pretty", value: "false")
         ]
-        let response: RadarResponseDTO = try await fetch(components, cachePolicy: .reloadIgnoringLocalCacheData,
-                                                          timeout: source == .bvg ? 8 : 6)
+        let text = try await fetchText(components, cachePolicy: .reloadIgnoringLocalCacheData,
+                                       timeout: source == .bvg ? 8 : 6)
+        // Blood owns the decode, timestamp check and viewport clipping (Blood/RoutivioRadar).
+        if let outcome = RadarCoreBridge.decode?(text, viewport, source, Date()) {
+            switch outcome.status {
+            case .ok:
+                return RadarUpdate(vehicles: outcome.vehicles, realtimeUpdatedAt: outcome.updatedAt, source: source)
+            case .stale:
+                throw ServiceError.emptyResponse
+            case .decodeFailed:
+                throw ServiceError.decodingFailed
+            }
+        }
+        // Fallback: the original Swift decoder (also used by the standalone checks when
+        // the bridge is not installed).
+        let response: RadarResponseDTO
+        do {
+            response = try JSONDecoder().decode(RadarResponseDTO.self, from: Data(text.utf8))
+        } catch {
+            throw ServiceError.decodingFailed
+        }
         let timestamp = response.realtimeDataUpdatedAt.map { Date(timeIntervalSince1970: Double($0)) }
         if let timestamp, !(-300...60).contains(timestamp.timeIntervalSinceNow) {
             throw ServiceError.emptyResponse
@@ -101,7 +133,7 @@ actor TransitService {
         let vehicles = response.movements.compactMap { $0.vehicle(prefix: prefix) }
         if !response.movements.isEmpty && vehicles.isEmpty { throw ServiceError.decodingFailed }
         // An empty viewport is a successful read, even if every reported
-        // vehicle is outside the pitched map's visible footprint.
+        // vehicle is outside the pitched map’s visible footprint.
         return RadarUpdate(vehicles: vehicles.filter { viewport.contains($0.coordinate) },
                            realtimeUpdatedAt: timestamp, source: source)
     }
@@ -273,7 +305,7 @@ actor TransitService {
         return try await fetch(components, cachePolicy: .reloadIgnoringLocalCacheData)
     }
 
-    private func fetch<T: Decodable>(_ components: URLComponents?, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy, timeout: TimeInterval = 35) async throws -> T {
+    private func fetchText(_ components: URLComponents?, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy, timeout: TimeInterval = 35) async throws -> String {
         guard let url = components?.url else { throw ServiceError.invalidURL }
         var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeout)
         request.setValue("Routivio-iOS/1.0", forHTTPHeaderField: "User-Agent")
@@ -283,8 +315,13 @@ actor TransitService {
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             throw ServiceError.httpStatus(http.statusCode)
         }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func fetch<T: Decodable>(_ components: URLComponents?, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy, timeout: TimeInterval = 35) async throws -> T {
+        let text = try await fetchText(components, cachePolicy: cachePolicy, timeout: timeout)
         do {
-            return try JSONDecoder().decode(T.self, from: data)
+            return try JSONDecoder().decode(T.self, from: Data(text.utf8))
         } catch {
             throw ServiceError.decodingFailed
         }

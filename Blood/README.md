@@ -1,0 +1,111 @@
+# Blood RoutivioRadar — the Berlin radar decode in Blood (Phase 1)
+
+This directory holds the first production slice written in Blood: the Berlin radar
+response decode, validation and viewport clipping. Swift keeps URLSession, the poll
+loop, failover and the MapKit/3D rendering; it calls Blood through a generated Swift
+package and maps the result back into its existing `Vehicle` model.
+
+Research, options and evidence: [`../Docs/Blood/README.md`](../Docs/Blood/README.md).
+
+## What is here
+
+| Path | Role |
+| --- | --- |
+| `RoutivioRadar/radar.blood` | `std.json` DTOs + `radar_decode(request) -> response` (pure, no I/O) |
+| `RoutivioRadar/c_api.blood` | `@export("rv_radar_decode")` C wire shim (JSON in, JSON out) |
+| `RoutivioRadar/RoutivioRadar.binding` | explicit `blood-swift` schema for the one function |
+| `RoutivioRadar/radar_tests.blood` | 6 Blood tests incl. the live 22.7 KB BVG sample |
+| `RoutivioRadar/package.blood` | package manifest (`ffi: Ffi { symbols: ["rv_*"] }`) |
+| `scripts/test.sh` | build the std workspace and run the Blood tests |
+| `scripts/build_package.sh` | staticlibs → header → validate → generate → package |
+| `../Packages/RoutivioRadar/` | **generated, committed**: Swift 6 package + 2-slice XCFramework |
+| `../Routivio/RadarBlood.swift` | Swift bridge: request JSON → `radarDecode` → `Vehicle` |
+| `../Routivio/TransitService.swift` | `RadarCoreBridge.decode` hook; Swift decoder kept as fallback |
+| `../Routivio/RoutivioApp.swift` | installs the bridge in `init` |
+
+`Blood/.work/` (std copy workspace) and `Blood/.build/` (headers/libs) are gitignored.
+
+## Boundary contract
+
+`rv_radar_decode` is the `blood-swift` wire convention for
+`fn radar_decode(request string) -> string throws RoutivioRadarError as rv_radar_decode`:
+
+```c
+int32_t rv_radar_decode(const uint8_t *p0_ptr, size_t p0_len,
+                        uint8_t *out_ptr, size_t out_len, uint64_t *written,
+                        uint8_t *err_ptr, size_t err_len);
+```
+
+Request JSON (`RadarBloodRequest` in Swift):
+
+```json
+{ "body": "<raw radar response text>",
+  "prefix": "bvg:" | "",
+  "now": 1798280926.0,
+  "corners": [ {"latitude": 52.55, "longitude": 13.35}, ... four corners ] }
+```
+
+Response JSON (camelCase, null for absent optionals):
+
+```json
+{ "status": "ok" | "stale" | "decodeFailed" | "badRequest",
+  "updatedAt": 1798280826 | null,
+  "movements": 5,
+  "vehicles": [ { "id": "bvg:...", "line": {"id","name","product","operatorName","colorHex"},
+                 "direction": "...", "latitude": 52.52, "longitude": 13.42,
+                 "nextStopovers": [ ... ], "occupancy": "low"|null, "notices": [] } ] }
+```
+
+Status semantics mirror the Swift decoder it replaces:
+- `ok` — decoded (including a valid empty `[]` response → 0 vehicles).
+- `stale` — `realtimeDataUpdatedAt` outside the original −60 s … +300 s window
+  (Swift throws `ServiceError.emptyResponse`).
+- `decodeFailed` — bad JSON, missing required fields, or movements present with no location
+  (Swift `ServiceError.decodingFailed`).
+- `badRequest` — the request JSON itself did not decode (Swift falls back to its decoder).
+
+The Blood decode also owns: the `bvg:` id prefix, direction fallback, line name/product/operator/
+colour mapping, stopover ids/dates/delays/platforms, service occupancy + notice reduction, and the
+four-corner trapezoid viewport clip (`RadarViewport.contains`).
+
+## Commands
+
+```sh
+# prerequisites: Blood 0.0.23 toolchain at ../.blood-toolchain, a Blood checkout at /tmp/blood-research/blood
+cd Blood
+./scripts/test.sh                 # 6 Blood tests
+./scripts/build_package.sh        # rebuild Packages/RoutivioRadar (needs Spikes/blood-swift/tool-build/tool/blood_swift)
+```
+
+`build_package.sh` sets `BLOOD_IOS_SDK` / `BLOOD_IOS_SIMULATOR_SDK` via xcrun and builds both
+slices; `blood_swift validate` checks the binding schema against the compiler-emitted header.
+The generated package must be committed after a rebuild because the app links its XCFramework.
+
+Simulator build (this machine; DSH-sandbox env makes xcodebuild work):
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+export CFFIXED_USER_HOME=/tmp/routivio-blood-home
+xcodebuild -project Routivio.xcodeproj -scheme Routivio -configuration Debug \
+  -destination "platform=iOS Simulator,id=<UDID>" -derivedDataPath Build/blood-phase1-derived \
+  CODE_SIGNING_ALLOWED=NO -IDEPackageSupportDisableManifestSandbox=1 \
+  -IDEPackageSupportDisablePluginExecutionSandbox=1 ENABLE_USER_SCRIPT_SANDBOXING=NO \
+  "OTHER_SWIFT_FLAGS=$(inherited) -disable-sandbox" build
+```
+
+Install and launch with `xcrun simctl launch <UDID> com.rc.BerlinLive -BerlinPreview`. In Debug the
+bridge logs `RoutivioRadar: Blood decoded N vehicles from M movements`. The six standalone Swift
+checks (`BUILD_ON_MAC.md`) still pass: they do not link the package, so `RadarCoreBridge.decode` is
+nil and the original Swift decoder runs as the fallback.
+
+## Notes and limits of this slice
+
+- The UI-level line/mode/route filter (`AppViewModel.displayedVehicles`) is still Swift and runs on
+  the Blood-decoded vehicles.
+- The BVG→VBB failover, 90 s cooldown and 5 s poll schedule are still Swift (`TransitService.radar`).
+- The radar request uses `polylines=false`; the optional `polyline` geometry is not parsed by Blood
+  (the app hydrates movement paths separately, unchanged).
+- `@derive(abi.Swift)` derived mode cannot return strings or arrays; this boundary uses the
+  explicit schema (`generate` + `package`) with a JSON-string request/response instead.
+- iOS deployment floor is now 17.4 for the project and Routivio target (Blood runtime requirement);
+  the widget target stays at 17.0.

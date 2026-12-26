@@ -1,6 +1,6 @@
 # Blood rewrite spikes — index
 
-Research date: 2026-12-26. Start with [`../Docs/Blood/README.md`](../Docs/Blood/README.md) for the
+Research date: 2026-12-26. **Phase 1 (Berlin radar decode) has since landed in [`../Blood/`](../Blood/README.md)**. Start with [`../Docs/Blood/README.md`](../Docs/Blood/README.md) for the
 options, evidence and plan, and [`../Docs/Blood/porting-matrix.md`](../Docs/Blood/porting-matrix.md)
 for the file-by-file porting map.
 

@@ -47,3 +47,7 @@ Spikes/blood-swift/tool-build/
 Spikes/ui-ios/host/UiIosSpike.app/
 Spikes/ui-ios/host/*.a
 
+# Blood build package work dirs
+/Blood/.work/
+/Blood/.build/
+/Blood/out/

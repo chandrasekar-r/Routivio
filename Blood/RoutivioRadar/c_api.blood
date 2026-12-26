@@ -1,0 +1,29 @@
+/// The C boundary blood_swift generated the Swift wrapper from. Matches the wire
+/// convention in tools/blood-swift/README.md for `fn radar_decode(request string)
+/// -> string throws RoutivioRadarError as rv_radar_decode`:
+///   int32_t rv_radar_decode(const uint8_t* p0, size_t p1,
+///                           uint8_t* o0, size_t o1, uint64_t* o2,
+///                           uint8_t* err, size_t err_cap)
+/// p0/p1 = request JSON UTF-8; o0/o1 = caller-owned response buffer; o2 = written;
+/// err/err_cap = NUL-terminated UTF-8 diagnostic (only read when the return is nonzero).
+namespace routivio_radar.c_api;
+
+pub fn shim_root() { () }
+
+priv fn write_error(mut err: [u8], message: str) {
+    if err.len() == 0u64 { return }
+    let bytes: Vec<u8> = std.bytes.of_str(message)
+    let n: u64 = std.slice.copy_bytes(mut err, bytes.view_of())
+    if n < err.len() { err[n] = 0u8 } else { err[err.len() - 1u64] = 0u8 }
+}
+
+@export("rv_radar_decode")
+pub fn radar_decode(p0: [u8], mut out: [u8], written: std.ffi.MutPtr<u64>, mut err: [u8]) -> i32 {
+    let request: str = std.bytes.to_str(p0) ?? ""
+    let response: str = routivio_radar.radar_decode(request)
+    let bytes: Vec<u8> = std.bytes.of_str(response)
+    let total: u64 = bytes.len()
+    let _ = std.slice.copy_bytes(mut out, bytes.view_of())
+    provide { std.Unsafe } { written.write(total) }
+    return 0i32
+}

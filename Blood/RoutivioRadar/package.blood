@@ -1,0 +1,5 @@
+Package {
+    name: "routivio_radar"
+    version: "0.1.0"
+    ffi: Ffi { symbols: ["rv_*"] }
+}

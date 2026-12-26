@@ -83,7 +83,7 @@ Run the [iOS checks](BUILD_ON_MAC.md) or [Android checks](Android/README.md) for
 
 ## Blood rewrite research
 
-We are evaluating a rewrite of the iOS app in [Blood](https://github.com/anomalyco/blood). The options, simulator evidence and phased plan are in [Docs/Blood/README.md](Docs/Blood/README.md); the runnable spikes are in [Spikes](Spikes/README.md).
+We are evaluating a rewrite of the iOS app in [Blood](https://github.com/anomalyco/blood). The options, simulator evidence and phased plan are in [Docs/Blood/README.md](Docs/Blood/README.md); the runnable spikes are in [Spikes](Spikes/README.md). Phase 1 is live: Berlin radar decode runs in Blood — see [Blood/README.md](Blood/README.md).
 
 ## License
 

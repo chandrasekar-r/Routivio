@@ -1,0 +1,4 @@
+module CRoutivioRadar {
+    header "RoutivioRadar.h"
+    export *
+}

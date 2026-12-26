@@ -25,6 +25,8 @@
 		B2000000000000000000000E /* RoutingViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000E /* RoutingViewModel.swift */; };
 		B2000000000000000000000F /* RoutingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000F /* RoutingViews.swift */; };
 		B200000000000000000000F1 /* PlaceSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000F1 /* PlaceSearch.swift */; };
+		F20000000000000000000001 /* RadarBlood.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* RadarBlood.swift */; };
+		F50000000000000000000001 /* RoutivioRadar in Frameworks */ = {isa = PBXBuildFile; productRef = F40000000000000000000001 /* RoutivioRadar */; };
 		B40000000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000001 /* Assets.xcassets */; };
 		B40000000000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000002 /* PrivacyInfo.xcprivacy */; };
 		B40000000000000000000003 /* places.tsv in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000003 /* places.tsv */; };
@@ -89,6 +91,7 @@
 		D00000000000000000000040 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchDepartures/WatchDepartures.swift; sourceTree = SOURCE_ROOT; };
 		D00000000000000000000041 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = WatchDepartures.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D00000000000000000000060 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Routivio/SavedLineAlerts.swift; sourceTree = SOURCE_ROOT; };
+		F10000000000000000000001 /* RadarBlood.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadarBlood.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -96,6 +99,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				F50000000000000000000001 /* RoutivioRadar in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -148,6 +152,7 @@
 				B30000000000000000000002 /* PrivacyInfo.xcprivacy */,
 				B30000000000000000000003 /* places.tsv */,
 				B30000000000000000000004 /* Stops */,
+				F10000000000000000000001 /* RadarBlood.swift */,
 			);
 			path = Routivio;
 			sourceTree = "<group>";
@@ -168,6 +173,9 @@
 			buildRules = (
 			);
 			dependencies = (D00000000000000000000007, D00000000000000000000044, );
+			packageProductDependencies = (
+				F40000000000000000000001 /* RoutivioRadar */,
+			);
 			name = Routivio;
 			productName = Routivio;
 			productReference = A10000000000000000000006 /* Routivio.app */;
@@ -202,6 +210,9 @@
 			productRefGroup = A10000000000000000000003 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
+			packageReferences = (
+				F30000000000000000000001 /* XCLocalSwiftPackageReference "Packages/RoutivioRadar" */,
+			);
 			targets = (
 				A10000000000000000000007 /* Routivio */,
 				D0000000000000000000000A,
@@ -250,6 +261,7 @@
 				B2000000000000000000000E /* RoutingViewModel.swift in Sources */,
 				B2000000000000000000000F /* RoutingViews.swift in Sources */,
 				B200000000000000000000F1 /* PlaceSearch.swift in Sources */,
+				F20000000000000000000001 /* RadarBlood.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -277,7 +289,7 @@
 					"DEBUG=1",
 					"$(inherited)",
 				);
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -300,7 +312,7 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
@@ -333,7 +345,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -372,7 +384,7 @@
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -416,6 +428,20 @@
 		D0000000000000000000000B = { isa = XCConfigurationList; buildConfigurations = (D0000000000000000000000D, D0000000000000000000000E, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 		D00000000000000000000047 = { isa = XCConfigurationList; buildConfigurations = (D00000000000000000000048, D00000000000000000000049, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		F30000000000000000000001 /* XCLocalSwiftPackageReference "Packages/RoutivioRadar" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/RoutivioRadar;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		F40000000000000000000001 /* RoutivioRadar */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RoutivioRadar;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A10000000000000000000001 /* Project object */;
 }
