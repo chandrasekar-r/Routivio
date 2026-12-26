@@ -1,0 +1,104 @@
+namespace app
+
+const SAMPLE: str = r#"{"movements":[{"direction":"S+U Hauptbahnhof","tripId":"a","line":{"name":"M8","product":"tram"},"location":{"latitude":52.52,"longitude":13.41},"nextStopovers":[{"stop":{"name":"X"}}]},{"direction":"Flughafen BER","tripId":"b","line":{"name":"FEX","product":"express"},"location":{"latitude":52.5,"longitude":13.4}},{"direction":"Hauptbahnhof","tripId":"c","line":{"name":"M8","product":"tram"},"location":{"latitude":52.53,"longitude":13.39}}]}"#
+
+const NEARBY_SAMPLE: str = r#"[{"id":"s1","name":"U Alexanderplatz (Berlin) [Tram]","location":{"latitude":52.522083,"longitude":13.414593},"distance":96,"products":{"tram":true}},{"id":"s2","name":"S+U Alexanderplatz Bhf","location":{"latitude":52.5219,"longitude":13.4132},"distance":140,"products":{"subway":true,"suburban":true}},{"id":"s3","name":"Mollstr./Otto-Braun-Str.","location":{"latitude":52.525185,"longitude":13.419942},"distance":430,"products":{"bus":true}}]"#
+
+const DEPARTURES_SAMPLE: str = r#"{"departures":[{"line":{"name":"M5","product":"tram"},"direction":"S+U Hauptbahnhof","when":"2026-12-26T14:16:00+01:00","delay":120,"platform":"Pos. 11"},{"line":{"name":"U2","product":"subway"},"direction":"Pankow","plannedWhen":"2026-12-26T14:20:00+01:00"},{"line":{"name":"U2","product":"subway"},"direction":"Ruhleben","when":"2026-12-26T14:21:00+01:00","delay":0,"platform":"Pos. 1"}]}"#
+
+test "the radar response fills the live count, top lines and the line list" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    assert t.has("tabs/map/page/map")
+    assert t.called("http", "fetch").contains("v6.bvg.transport.rest/radar")
+    t.reply("http", 200, SAMPLE)
+    assert t.app.state.count == 3
+    assert t.app.state.top.len() == 2
+    assert t.app.state.lines.len() == 2
+    assert t.app.state.lines[0].name == "M8" && t.app.state.lines[0].vehicles == 2
+    assert t.app.state.lines[1].name == "FEX" && t.app.state.lines[1].vehicles == 1
+    assert t.text("tabs/map/page/header/titles/live/meta").contains("3")
+    assert t.text("tabs/map/page/dock/lines/line0/badge/name") == "M8"
+    assert t.text("tabs/map/page/dock/lines/line1/badge/name") == "FEX"
+    assert t.text("tabs/map/page/dock/stats/count") == "3"
+}
+
+test "a map press reports its coordinate" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.view_event("tabs/map/page/map", "onPress", "{\"coordinate\":{\"latitude\":52.5201,\"longitude\":13.4051}}")
+    assert t.app.state.tapped == "Tapped 52.5201, 13.4051"
+    assert t.text("tabs/map/page/dock/tap") == "Tapped 52.5201, 13.4051"
+}
+
+test "typing a destination updates the search field" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.type_text("tabs/map/page/dock/where", "Alexanderplatz")
+    assert t.app.state.query == "Alexanderplatz"
+}
+
+test "the poll timer asks the radar again" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.reply("http", 200, SAMPLE)
+    assert t.app.state.count == 3
+    t.wait(20000.0)
+    assert t.app.state.loading
+    assert t.called("http", "fetch").contains("v6.bvg.transport.rest/radar")
+    t.reply("http", 200, SAMPLE)
+    assert !t.app.state.loading
+    assert t.app.state.count == 3
+}
+
+test "the Nearby tab loads stops, opens a stop and shows its departures" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.reply("http", 200, SAMPLE)
+    t.open_tab("tabs/nearby")
+    assert t.app.state.tab is .Nearby
+    assert t.called("http", "fetch").contains("locations/nearby")
+    t.reply("http", 200, NEARBY_SAMPLE)
+    assert t.app.state.nearby.len() == 3
+    assert t.app.state.nearby[0].name == "U Alexanderplatz (Berlin) [Tram]"
+    assert t.app.state.nearby[0].distance == 96
+    assert t.app.state.nearby[1].product == "subway"
+    assert t.app.state.nearby[2].product == "bus"
+    assert t.text("tabs/nearby/nearby-page/nearby-stack/nearby-home/nearby-list/0/row/text/name") == "U Alexanderplatz (Berlin) [Tram]"
+
+    t.tap("tabs/nearby/nearby-page/nearby-stack/nearby-home/nearby-list/0/row")
+    assert t.app.state.open_stop == 0
+    assert t.called("http", "fetch").contains("/stops/s1/departures")
+    t.reply("http", 200, DEPARTURES_SAMPLE)
+    assert t.app.state.departures.len() == 3
+    assert t.app.state.departures[0].line == "M5"
+    assert t.app.state.departures[0].time == "14:16"
+    assert t.app.state.departures[0].delay == 120
+    assert t.app.state.departures[1].time == "14:20"
+    assert t.app.state.departures[1].delay == 0
+    assert t.text("tabs/nearby/nearby-page/nearby-stack/stop/departures/0/row/timecol/time") == "14:16"
+
+    t.back()
+    assert t.app.state.open_stop == -1
+    assert t.app.state.departures.len() == 0
+}
+
+test "the Lines tab lists all live lines with counts" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.reply("http", 200, SAMPLE)
+    assert t.app.state.lines.len() == 2
+    t.open_tab("tabs/lines")
+    assert t.app.state.tab is .Lines
+    assert t.has("tabs/lines/lines-page/lines-stack/lines-home/lines-list")
+    assert t.text("tabs/lines/lines-page/lines-stack/lines-home/lines-list/0/row/text/count") == "2 live"
+    assert t.text("tabs/lines/lines-page/lines-stack/lines-home/lines-list/1/row/text/count") == "1 live"
+}
+
+test "the More tab renders the about cards" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.open_tab("tabs/more")
+    assert t.app.state.tab is .More
+    assert t.has("tabs/more/more-page/more-stack/more-home/more-scroll")
+}
+
+test "the map dock chips switch tabs" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.tap("tabs/map/page/dock/chips/nearby-chip")
+    assert t.app.state.tab is .Nearby
+    assert t.has("tabs/nearby")
+}

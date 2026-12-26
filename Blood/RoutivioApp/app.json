@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Routivio Blood",
+    "slug": "routivio",
+    "version": "1.0.0",
+    "scheme": "routivio",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.rc.BerlinLive.blood",
+      "supportsTablet": true,
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-dark.png"
+      }
+    },
+    "android": {
+      "package": "com.rc.BerlinLive.blood",
+      "adaptiveIcon": {
+        "backgroundColor": "#FBE9EB",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "blood-native",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180,
+          "backgroundColor": "#FFFFFF",
+          "dark": {
+            "image": "./assets/splash-icon-dark.png",
+            "backgroundColor": "#100B0C"
+          }
+        }
+      ]
+    ]
+  }
+}

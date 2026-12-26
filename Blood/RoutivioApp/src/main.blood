@@ -1,0 +1,571 @@
+namespace app
+
+const RADAR: str = "https://v6.bvg.transport.rest/radar?north=52.54&west=13.36&south=52.49&east=13.44&results=120&duration=30&frames=0&polylines=false&language=en&pretty=false"
+const NEARBY: str = "https://v6.bvg.transport.rest/locations/nearby?latitude=52.5219&longitude=13.4132&results=20&distance=2000&stops=true&poi=false&language=en&pretty=false"
+
+const MAP: str = r#"{"initialRegion":{"latitude":52.52,"longitude":13.405,"latitudeDelta":0.09,"longitudeDelta":0.12},"mapType":"mutedStandard","userInterfaceStyle":"dark","showsCompass":true,"showsBuildings":true,"showsPointsOfInterests":true,"showsScale":false,"pitchEnabled":true,"rotateEnabled":true,"zoomEnabled":true,"scrollEnabled":true,"showsUserLocation":false}"#
+
+const NIGHT: native.Color = native.rgb(0x0C131E)
+const DECK: native.Color = native.rgb(0x162230)
+const LIME: native.Color = native.rgb(0xCCFF57)
+const PALE: native.Color = native.rgb(0xF2F6FA)
+const SOFT: native.Color = native.rgb(0x9FB0C4)
+const ALERT: native.Color = native.rgb(0xFF7B6B)
+
+@derive(Eq, std.Json)
+pub enum Tab { Map, Nearby, Lines, More }
+
+// ---- Berlin radar models (from the Phase 1 spike) ----
+
+@derive(Eq, std.Json)
+pub struct Line { name: str = "", product: str = "" }
+
+@derive(Eq, std.Json)
+pub struct Loc { latitude: f64 = 0.0, longitude: f64 = 0.0 }
+
+@derive(Eq, std.Json)
+pub struct Stop { name: str = "" }
+
+@derive(Eq, std.Json)
+pub struct Stopover { stop: Stop = Stop {} }
+
+@derive(Eq, std.Json)
+pub struct Movement {
+    direction: str = "",
+    tripId: str = "",
+    line: Line = Line {},
+    location: Option<Loc> = Option.None,
+    nextStopovers: Vec<Stopover> = [],
+}
+
+@derive(Eq, std.Json)
+pub struct Radar { movements: Vec<Movement> = [] }
+
+@derive(Eq, std.Json)
+pub struct Vehicle { line: str = "", product: str = "", direction: str = "", lat: f64 = 0.0, lon: f64 = 0.0 }
+
+@derive(Eq, std.Json)
+pub struct LineSummary { name: str = "", product: str = "", direction: str = "", vehicles: u64 = 0 }
+
+// ---- Nearby stops + departures models ----
+
+@derive(std.Json)
+pub struct NearbyProducts {
+    suburban: bool = false,
+    subway: bool = false,
+    tram: bool = false,
+    bus: bool = false,
+    ferry: bool = false,
+    express: bool = false,
+    regional: bool = false,
+}
+
+@derive(std.Json)
+pub struct NearbyDto {
+    id: str = "",
+    name: str = "",
+    location: Option<Loc> = Option.None,
+    distance: Option<i64> = Option.None,
+    products: NearbyProducts = NearbyProducts {},
+}
+
+@derive(Eq, std.Json)
+pub struct NearbyRow {
+    id: str = "",
+    name: str = "",
+    distance: i64 = 0,
+    product: str = "",
+    latitude: f64 = 0.0,
+    longitude: f64 = 0.0,
+}
+
+@derive(std.Json)
+pub struct DepLine { name: str = "", product: str = "" }
+
+@derive(std.Json)
+pub struct DepartureDto {
+    line: DepLine = DepLine {},
+    direction: str = "",
+    @std.Json(rename: "when") whenText: Option<str> = Option.None,
+    plannedWhen: Option<str> = Option.None,
+    delay: Option<i64> = Option.None,
+    platform: Option<str> = Option.None,
+}
+
+@derive(std.Json)
+pub struct DeparturesDto { departures: Vec<DepartureDto> = [] }
+
+@derive(Eq, std.Json)
+pub struct DepartureRow {
+    line: str = "",
+    product: str = "",
+    direction: str = "",
+    time: str = "",
+    delay: i64 = 0,
+    platform: str = "",
+}
+
+@derive(std.Json)
+pub struct State {
+    tab: Tab = .Map,
+    loading: bool = true,
+    failed: bool = false,
+    count: u64 = 0,
+    map_ready: bool = false,
+    top: Vec<Vehicle> = [],
+    lines: Vec<LineSummary> = [],
+    query: str = "",
+    tapped: str = "",
+    nearby_loading: bool = true,
+    nearby_failed: bool = false,
+    nearby: Vec<NearbyRow> = [],
+    open_stop: i64 = -1,
+    departures_loading: bool = true,
+    departures_failed: bool = false,
+    departures: Vec<DepartureRow> = [],
+}
+
+@derive(Eq)
+pub enum Msg {
+    Loaded(bool, str),
+    MapReady,
+    Tick,
+    Second,
+    Query(str),
+    MapPress(str),
+    Show(Tab),
+    NearbyLoaded(bool, str),
+    NearbyRetry,
+    OpenStop(u64),
+    CloseStop,
+    DeparturesLoaded(bool, str),
+}
+
+@derive(std.Json)
+pub struct Press { coordinate: Loc = Loc {} }
+
+@derive(std.Json)
+pub struct Pin { coordinate: Loc, title: str, description: str }
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Loaded(ok, body) => {
+            s.loading = false
+            s.failed = !ok
+            if !ok { return }
+            let radar = std.json.decode<Radar>(body) catch { _ => { s.failed = true; return } }
+            s.count = radar.movements.len()
+            s.top = top_lines(radar.movements)
+            s.lines = line_summaries(radar.movements)
+        }
+        .MapReady => { s.map_ready = true }
+        .Tick => {
+            if !s.loading {
+                s.loading = true
+                s.failed = false
+            }
+        }
+        .Second => {}
+        .Query(text) => { s.query = move text }
+        .MapPress(body) => {
+            cmds.log("map press: ${body}")
+            let press = std.json.decode<Press>(body) catch { _ => { s.tapped = "Tapped the map".clone(); return } }
+            s.tapped = "Tapped ${deg4(press.coordinate.latitude)}, ${deg4(press.coordinate.longitude)}"
+        }
+        .Show(tab) => { s.tab = tab }
+        .NearbyLoaded(ok, body) => {
+            s.nearby_loading = false
+            s.nearby_failed = !ok
+            if !ok { return }
+            let raw: Vec<NearbyDto> = std.json.decode<Vec<NearbyDto>>(body) catch { _ => { s.nearby_failed = true; return } }
+            let rows: Vec<NearbyRow> = []
+            for i in 0..raw.len() {
+                let d = raw[i]
+                if d.name.len() == 0u64 { continue }
+                let lat: f64 = match d.location { .Some(p) => p.latitude, .None => 0.0 }
+                let lon: f64 = match d.location { .Some(p) => p.longitude, .None => 0.0 }
+                let distance: i64 = d.distance ?? 0i64
+                rows.push(NearbyRow {
+                    id: d.id.clone(), name: d.name.clone(), distance: distance,
+                    product: main_product(d.products), latitude: lat, longitude: lon,
+                })
+            }
+            s.nearby = move rows
+        }
+        .NearbyRetry => {
+            s.nearby_loading = true
+            s.nearby_failed = false
+        }
+        .OpenStop(index) => {
+            s.open_stop = index.to_i64()
+            s.departures_loading = true
+            s.departures_failed = false
+            s.departures.clear()
+        }
+        .CloseStop => {
+            s.open_stop = -1i64
+            s.departures.clear()
+            s.departures_loading = true
+            s.departures_failed = false
+        }
+        .DeparturesLoaded(ok, body) => {
+            s.departures_loading = false
+            s.departures_failed = !ok
+            if !ok { return }
+            let response: DeparturesDto = std.json.decode<DeparturesDto>(body) catch { _ => { s.departures_failed = true; return } }
+            let rows: Vec<DepartureRow> = []
+            for i in 0..response.departures.len() {
+                rows.push(departure_row(response.departures[i].clone()))
+            }
+            s.departures = move rows
+        }
+    }
+}
+
+priv fn departure_row(d: DepartureDto) -> DepartureRow {
+    let moment: str = match d.whenText {
+        .Some(v) => v.clone(),
+        .None => match d.plannedWhen { .Some(v) => v.clone(), .None => "".clone() },
+    }
+    let time: str = if moment.len() >= 16u64 { moment[11u64..16u64].clone() } else { moment.clone() }
+    let delay: i64 = d.delay ?? 0i64
+    let platform: str = match d.platform { .Some(v) => v.clone(), .None => "".clone() }
+    return DepartureRow {
+        line: d.line.name.clone(), product: d.line.product.clone(),
+        direction: d.direction.clone(), time: time, delay: delay, platform: platform,
+    }
+}
+
+priv fn main_product(p: NearbyProducts) -> str {
+    if p.subway { return "subway".clone() }
+    if p.suburban { return "suburban".clone() }
+    if p.tram { return "tram".clone() }
+    if p.bus { return "bus".clone() }
+    if p.ferry { return "ferry".clone() }
+    if p.express { return "express".clone() }
+    if p.regional { return "regional".clone() }
+    return "".clone()
+}
+
+priv fn product_label(product: str) -> str {
+    if product == "subway" { return "U".clone() }
+    if product == "suburban" { return "S".clone() }
+    if product == "tram" { return "Tram".clone() }
+    if product == "bus" { return "Bus".clone() }
+    if product == "ferry" { return "Fähre".clone() }
+    if product == "express" { return "RE".clone() }
+    if product == "regional" { return "RE".clone() }
+    return "".clone()
+}
+
+priv fn top_lines(movements: Vec<Movement>) -> Vec<Vehicle> {
+    let out: Vec<Vehicle> = []
+    for i in 0..movements.len() {
+        if out.len() >= 4 { break }
+        let name = movements[i].line.name.clone()
+        if name.len() == 0 { continue }
+        let same = false
+        for j in 0..out.len() { if out[j].line == name { same = true } }
+        if same { continue }
+        let lat = 52.52
+        let lon = 13.405
+        if movements[i].location is .Some(at) { lat = at.latitude; lon = at.longitude }
+        out.push(Vehicle { line: name, product: movements[i].line.product.clone(), direction: movements[i].direction.clone(), lat, lon })
+    }
+    return out
+}
+
+priv fn line_summaries(movements: Vec<Movement>) -> Vec<LineSummary> {
+    let out: Vec<LineSummary> = []
+    for i in 0..movements.len() {
+        let name = movements[i].line.name.clone()
+        if name.len() == 0 { continue }
+        let found: i64 = -1
+        for j in 0..out.len() { if out[j].name == name { found = j.to_i64(); break } }
+        if found >= 0 {
+            let k: u64 = found.to_u64()
+            out[k].vehicles += 1u64
+        } else {
+            out.push(LineSummary {
+                name: name, product: movements[i].line.product.clone(),
+                direction: movements[i].direction.clone(), vehicles: 1u64,
+            })
+        }
+    }
+    return out
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+priv fn pad4(n: i64) -> str {
+    if n < 10 { "000${n}" } else if n < 100 { "00${n}" } else if n < 1000 { "0${n}" } else { "${n}" }
+}
+
+priv fn deg4(x: f64) -> str {
+    let n = (x * 10000.0).to_i64()
+    let whole = n / 10000
+    let frac = n - whole * 10000
+    "${whole}.${pad4(frac)}"
+}
+
+priv fn line_color(product: str) -> native.Color {
+    if product == "subway" { native.rgb(0x5AA7FF) } else if product == "suburban" { native.rgb(0x4CD98A) } else if product == "tram" { native.rgb(0xFF6B5B) } else if product == "bus" { native.rgb(0xC892FF) } else { LIME }
+}
+
+priv fn pin_props(p: Vehicle) -> str {
+    std.json.encode(Pin { coordinate: Loc { latitude: p.lat, longitude: p.lon }, title: p.line.clone(), description: p.direction.clone() })
+}
+
+priv fn departure_url(stop_id: str) -> str {
+    "https://v6.bvg.transport.rest/stops/${stop_id}/departures?duration=60&results=40&remarks=true&language=en&pretty=false"
+}
+
+// ---- Map tab (the Phase 1 spike screen) ----
+
+priv fn map_header(s: State, clock: str, mut v: native.View<Msg>) {
+    let live = if s.failed { "Offline — retrying" } else if s.loading && s.count == 0 { "Connecting…" } else { "Live BVG · ${s.count} · ${clock}" }
+    let dot = if s.failed { ALERT } else if s.loading { SOFT } else { LIME }
+    v.row("header", native.Style { position: .Absolute, top: v.env.top + 6.0, left: 14.0, right: 14.0, gap: 10.0, align: .Center, padding: 10.0, radius: 22.0, background: NIGHT.fade(0.92), border_width: 1.0, border_color: PALE.fade(0.14) }) { v =>
+        v.col("mark", native.Style { width: 42.0, height: 42.0, radius: 12.0, background: LIME, align: .Center, justify: .Center }) { v =>
+            v.text("letter", "R", native.Style { font_size: 26.0, weight: .Bold, color: NIGHT })
+        }
+        v.col("titles", native.Style { flex: 1.0, gap: 1.0 }) { v =>
+            v.text("city", "Berlin", native.Style { font_size: 24.0, weight: .Bold, color: PALE, letter_spacing: -0.4 })
+            v.row("live", native.Style { gap: 5.0, align: .Center }) { v =>
+                v.space("dot", native.Style { width: 8.0, height: 8.0, radius: 4.0, background: dot })
+                v.text("meta", live, native.Style { font_size: 13.0, color: SOFT, tabular: true })
+            }
+        }
+    }
+}
+
+priv fn map_dock(s: State, clock: str, mut v: native.View<Msg>) {
+    v.col("dock", native.Style { position: .Absolute, bottom: v.env.bottom + 8.0, left: 14.0, right: 14.0, gap: 8.0, padding: 12.0, radius: 26.0, background: NIGHT.fade(0.94), border_width: 1.0, border_color: PALE.fade(0.13) }) { v =>
+        v.field("where", s.query, native.Field { placeholder: "Where to?", return_key: .Search, keyboard: .Search, autocorrect: false, tint: NIGHT }, native.Style { height: 48.0, radius: 14.0, background: LIME, color: NIGHT, font_size: 18.0, weight: .Semibold, padding_x: 16.0 }) { move t => .Query(move t) }
+        v.row("chips", native.Style { gap: 16.0, padding_x: 4.0 }) { v =>
+            v.col("nearby-chip", native.Style { padding_y: 4.0 }) { v =>
+                v.on_press(.Show(.Nearby))
+                v.text("nearby", "◎  Nearby", native.Style { font_size: 13.0, weight: .Medium, color: PALE })
+            }
+            v.col("lines-chip", native.Style { padding_y: 4.0 }) { v =>
+                v.on_press(.Show(.Lines))
+                v.text("lines", "⇄  Lines", native.Style { font_size: 13.0, weight: .Medium, color: PALE })
+            }
+            v.col("more-chip", native.Style { padding_y: 4.0 }) { v =>
+                v.on_press(.Show(.More))
+                v.text("more", "⋯  More", native.Style { font_size: 13.0, weight: .Medium, color: PALE })
+            }
+        }
+        v.row("stats", native.Style { gap: 8.0, align: .End }) { v =>
+            v.text("count", "${s.count}", native.Style { font_size: 30.0, weight: .Bold, color: LIME, tabular: true })
+            v.text("unit", "vehicles in view", native.Style { font_size: 13.0, color: SOFT, margin_bottom: 5.0 })
+            v.space("gap", native.Style { flex: 1.0 })
+            v.text("stamp", if s.failed { "retrying" } else { "updated ${clock}" }, native.Style { font_size: 12.0, color: SOFT, tabular: true, margin_bottom: 6.0 })
+        }
+        v.col("lines", native.Style { gap: 4.0 }) { v =>
+            for i in 0..s.top.len() {
+                let p = s.top[i]
+                v.row("line${i}", native.Style { gap: 8.0, align: .Center }) { v =>
+                    v.col("badge", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 7.0, background: line_color(p.product) }) { v =>
+                        v.text("name", p.line, native.Style { font_size: 13.0, weight: .Bold, color: NIGHT })
+                    }
+                    v.lines("dir", "→ ${p.direction}", 1, native.Style { flex: 1.0, font_size: 13.0, color: PALE })
+                }
+            }
+        }
+        v.text("tap", if s.tapped.len() > 0 { s.tapped } else { "Tap the map to drop a pin" }, native.Style { font_size: 12.0, color: SOFT })
+    }
+}
+
+priv fn map_tab(s: State, clock: str, mut v: native.View<Msg>) {
+    v.col("page", native.Style { flex: 1.0, background: NIGHT }) { v =>
+        v.native("map", "RNMapsMapView", MAP, native.Style { flex: 1.0 }) { v =>
+            v.on_event("onPress") { move e => .MapPress(e.body.clone()) }
+            v.on_event("onMapReady") { move _ => .MapReady }
+            if s.map_ready {
+                for i in 0..s.top.len() {
+                    let p = s.top[i]
+                    v.native("pin${i}", "RNMapsMarker", pin_props(p), native.Style { width: 24.0, height: 24.0 }) { v =>
+                        v.prop_color("pinColor", line_color(p.product))
+                    }
+                }
+            }
+        }
+        map_header(s, clock, mut v)
+        map_dock(s, clock, mut v)
+    }
+}
+
+// ---- Nearby tab ----
+
+priv fn nearby_tab(s: State, mut v: native.View<Msg>) {
+    v.col("nearby-page", native.Style { flex: 1.0, background: NIGHT }) { v =>
+        v.stack("nearby-stack") { v =>
+            v.screen("nearby-home", native.Screen { title: "Nearby", large_title: true, background: NIGHT, bar: NIGHT, title_color: PALE, tint: LIME }) { v =>
+                if s.nearby_loading {
+                    v.col("nearby-loading", native.Style { flex: 1.0, gap: 12.0, padding: 20.0 }) { v =>
+                        v.text("heading", "Looking around Alexanderplatz…", native.Style { font_size: 17.0, color: PALE })
+                        for i in 0..6 { v.space("skel${i}", native.Style { height: 42.0, radius: 12.0, background: DECK }) }
+                    }
+                } else if s.nearby_failed && s.nearby.len() == 0 {
+                    v.col("nearby-failed", native.Style { flex: 1.0, gap: 12.0, padding: 24.0, align: .Start }) { v =>
+                        v.text("title", "Could not load nearby stops", native.Style { font_size: 20.0, weight: .Bold, color: PALE })
+                        v.text("hint", "Check the network and try again.", native.Style { font_size: 15.0, color: SOFT })
+                        v.col("retry", native.Style { padding: 14.0, radius: 12.0, background: LIME }) { v =>
+                            v.on_press(.NearbyRetry)
+                            v.text("label", "Try again", native.Style { font_size: 16.0, weight: .Bold, color: NIGHT })
+                        }
+                    }
+                } else if s.nearby.len() == 0 {
+                    v.col("nearby-empty", native.Style { flex: 1.0, padding: 24.0 }) { v =>
+                        v.text("title", "No stops within 2 km", native.Style { font_size: 20.0, weight: .Bold, color: PALE })
+                    }
+                } else {
+                    v.list("nearby-list", s.nearby.len(), 66.0, native.Style { padding_bottom: v.env.bottom + 12.0 }) { v, i =>
+                        let st = s.nearby[i]
+                        v.row("row", native.Style { height: 66.0, gap: 12.0, align: .Center, padding_x: 16.0, press_opacity: 0.45 }) { v =>
+                            v.on_press(.OpenStop(i))
+                            v.col("badge", native.Style { width: 46.0, height: 30.0, radius: 8.0, background: line_color(st.product), align: .Center, justify: .Center }) { v =>
+                                v.text("mode", product_label(st.product), native.Style { font_size: 12.0, weight: .Bold, color: NIGHT })
+                            }
+                            v.col("text", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                                v.lines("name", st.name, 1, native.Style { font_size: 16.0, weight: .Medium, color: PALE })
+                                v.text("meta", "${st.distance} m away", native.Style { font_size: 13.0, color: SOFT })
+                            }
+                            v.text("chev", "›", native.Style { font_size: 24.0, color: SOFT })
+                        }
+                    }
+                }
+            }
+            if s.open_stop >= 0 {
+                let idx: u64 = s.open_stop.to_u64()
+                if idx < s.nearby.len() {
+                    let st = s.nearby[idx]
+                    v.screen("stop", native.Screen { title: st.name.clone(), back: "Nearby", background: NIGHT, bar: NIGHT, title_color: PALE, tint: LIME }) { v =>
+                        v.on_back(.CloseStop)
+                        if s.departures_loading {
+                            v.col("dep-loading", native.Style { flex: 1.0, gap: 12.0, padding: 20.0 }) { v =>
+                                v.text("heading", "Loading departures…", native.Style { font_size: 17.0, color: PALE })
+                                for i in 0..5 { v.space("skel${i}", native.Style { height: 42.0, radius: 12.0, background: DECK }) }
+                            }
+                        } else if s.departures.len() == 0 {
+                            v.col("dep-empty", native.Style { flex: 1.0, padding: 24.0 }) { v =>
+                                v.text("title", if s.departures_failed { "Could not load departures" } else { "No departures in the next hour" }, native.Style { font_size: 20.0, weight: .Bold, color: PALE })
+                            }
+                        } else {
+                            v.list("departures", s.departures.len(), 62.0, native.Style { padding_bottom: v.env.bottom + 12.0 }) { v, i =>
+                                let d = s.departures[i]
+                                v.row("row", native.Style { height: 62.0, gap: 10.0, align: .Center, padding_x: 16.0 }) { v =>
+                                    v.col("badge", native.Style { min_width: 44.0, padding_x: 8.0, padding_y: 4.0, radius: 8.0, background: line_color(d.product), align: .Center, justify: .Center }) { v =>
+                                        v.text("line", d.line, native.Style { font_size: 14.0, weight: .Bold, color: NIGHT, tabular: true })
+                                    }
+                                    v.col("text", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                                        v.lines("direction", "→ ${d.direction}", 1, native.Style { font_size: 15.0, color: PALE })
+                                        v.text("platform", if d.platform.len() > 0 { "Platform ${d.platform}" } else { "" }, native.Style { font_size: 12.0, color: SOFT })
+                                    }
+                                    v.col("timecol", native.Style { align: .End, gap: 1.0 }) { v =>
+                                        v.text("time", d.time, native.Style { font_size: 17.0, weight: .Bold, color: PALE, tabular: true })
+                                        v.text("delay", if d.delay > 0i64 { "+${d.delay / 60i64} min" } else { "on time" }, native.Style { font_size: 12.0, color: if d.delay > 0i64 { ALERT } else { SOFT } })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if s.departures_loading {
+                        v.fetch("departures", native.Request { url: departure_url(st.id.clone()) }) { move r => .DeparturesLoaded(r.ok, r.body.clone()) }
+                    }
+                }
+            }
+        }
+    }
+    if s.nearby_loading { v.fetch("nearby", native.Request { url: NEARBY }) { move r => .NearbyLoaded(r.ok, r.body.clone()) } }
+}
+
+// ---- Lines tab ----
+
+priv fn lines_tab(s: State, mut v: native.View<Msg>) {
+    v.col("lines-page", native.Style { flex: 1.0, background: NIGHT }) { v =>
+        v.stack("lines-stack") { v =>
+            v.screen("lines-home", native.Screen { title: "Lines", large_title: true, background: NIGHT, bar: NIGHT, title_color: PALE, tint: LIME }) { v =>
+                if s.lines.len() == 0 {
+                    v.col("lines-empty", native.Style { flex: 1.0, padding: 24.0 }) { v =>
+                        v.text("title", "No lines yet", native.Style { font_size: 20.0, weight: .Bold, color: PALE })
+                        v.text("hint", "Open the map to load live vehicles.", native.Style { font_size: 15.0, color: SOFT })
+                    }
+                } else {
+                    v.list("lines-list", s.lines.len(), 64.0, native.Style { padding_bottom: v.env.bottom + 12.0 }) { v, i =>
+                        let ln = s.lines[i]
+                        v.row("row", native.Style { height: 64.0, gap: 10.0, align: .Center, padding_x: 16.0 }) { v =>
+                            v.col("badge", native.Style { min_width: 46.0, padding_x: 8.0, padding_y: 4.0, radius: 8.0, background: line_color(ln.product), align: .Center, justify: .Center }) { v =>
+                                v.text("name", ln.name, native.Style { font_size: 14.0, weight: .Bold, color: NIGHT, tabular: true })
+                            }
+                            v.col("text", native.Style { flex: 1.0, gap: 2.0 }) { v =>
+                                v.lines("direction", "→ ${ln.direction}", 1, native.Style { font_size: 15.0, color: PALE })
+                                v.text("count", "${ln.vehicles} live", native.Style { font_size: 12.0, color: SOFT })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---- More tab ----
+
+priv fn more_tab(s: State, mut v: native.View<Msg>) {
+    v.col("more-page", native.Style { flex: 1.0, background: NIGHT }) { v =>
+        v.stack("more-stack") { v =>
+            v.screen("more-home", native.Screen { title: "More", large_title: true, background: NIGHT, bar: NIGHT, title_color: PALE, tint: LIME }) { v =>
+                v.scroll("more-scroll", native.Style { padding: 20.0, gap: 16.0, padding_bottom: v.env.bottom + 20.0 }) { v =>
+                    v.col("brand", native.Style { gap: 2.0 }) { v =>
+                        v.text("name", "Routivio", native.Style { font_size: 30.0, weight: .Bold, color: PALE })
+                        v.text("sub", "Berlin & Vienna transit on a live map", native.Style { font_size: 15.0, color: SOFT })
+                    }
+                    v.col("card", native.Style { gap: 8.0, padding: 16.0, radius: 16.0, background: DECK }) { v =>
+                        v.text("head", "All-Blood UI preview", native.Style { font_size: 17.0, weight: .Bold, color: LIME })
+                        v.text("body", "This app is written in Blood with Blood Native. The map, nearby stops, departures and line list are the first Phase 4 screens.", native.Style { font_size: 14.0, line_height: 20.0, color: PALE })
+                    }
+                    v.col("data", native.Style { gap: 6.0, padding: 16.0, radius: 16.0, background: DECK }) { v =>
+                        v.text("head", "Data", native.Style { font_size: 17.0, weight: .Bold, color: PALE })
+                        v.text("row1", "Live radar · BVG transport.rest", native.Style { font_size: 14.0, color: SOFT })
+                        v.text("row2", "Stops & departures · VBB / BVG transport.rest", native.Style { font_size: 14.0, color: SOFT })
+                        v.text("row3", "Map tiles · Apple Maps", native.Style { font_size: 14.0, color: SOFT })
+                    }
+                    v.col("credits", native.Style { gap: 6.0, padding: 16.0, radius: 16.0, background: DECK }) { v =>
+                        v.text("head", "Credits", native.Style { font_size: 17.0, weight: .Bold, color: PALE })
+                        v.text("row1", "Built with Blood 0.0.23 · Blood Native 0.2.1", native.Style { font_size: 14.0, color: SOFT })
+                        v.text("row2", "Map data © OpenStreetMap contributors", native.Style { font_size: 14.0, color: SOFT })
+                        v.text("row3", "© 2026 Routivio · MIT licence", native.Style { font_size: 14.0, color: SOFT })
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw(s: State, mut v: native.View<Msg>) {
+    let now = v.clock()
+    let clock = "${now.hour}:${two(now.minute)}"
+
+    v.status_bar(.Light)
+
+    v.tabs("tabs", native.Tabs { tint: LIME, bar: NIGHT }) { v =>
+        v.tab("map", native.Tab { title: "Map", symbol: "map.fill" }, s.tab is .Map, .Show(.Map)) { v =>
+            map_tab(s, clock, mut v)
+        }
+        v.tab("nearby", native.Tab { title: "Nearby", symbol: "mappin.and.ellipse" }, s.tab is .Nearby, .Show(.Nearby)) { v =>
+            nearby_tab(s, mut v)
+        }
+        v.tab("lines", native.Tab { title: "Lines", symbol: "tram.fill" }, s.tab is .Lines, .Show(.Lines)) { v =>
+            lines_tab(s, mut v)
+        }
+        v.tab("more", native.Tab { title: "More", symbol: "ellipsis.circle.fill" }, s.tab is .More, .Show(.More)) { v =>
+            more_tab(s, mut v)
+        }
+    }
+
+    if s.loading { v.fetch("radar", native.Request { url: RADAR }) { move r => .Loaded(r.ok, r.body.clone()) } }
+    v.every("poll", 20000.0, .Tick)
+    v.every("clock", 1000.0, .Second)
+}

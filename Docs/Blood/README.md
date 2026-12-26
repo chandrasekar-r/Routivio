@@ -193,6 +193,14 @@ dates with `std.time.parse_rfc3339` and returns epoch seconds (`arrivalEpoch` �
 Swift 6.08–6.85 ms vs Blood 258–299 µs (22.4–23.5×). Remaining cost: Blood C decode ~154 µs +
 Swift decode of the response JSON ~121 µs.
 
+## 3.3 All-Blood UI migration plan (Phase 4 started)
+
+See [`migration-plan.md`](migration-plan.md) for the plan to move the rest of the data/state and the
+whole UI into Blood. The first Phase 4 slice is the new all-Blood app in
+[`../../Blood/RoutivioApp/`](../../Blood/RoutivioApp/README.md): a native tab shell with Map, Nearby
+(+ stop departures), Lines and More screens — see screenshots
+[`assets/blood-ui-map.png`](assets/blood-ui-map.png) and [`assets/blood-ui-nearby.png`](assets/blood-ui-nearby.png).
+
 ## 4. Recommendation and plan
 
 ### Decision after the spikes

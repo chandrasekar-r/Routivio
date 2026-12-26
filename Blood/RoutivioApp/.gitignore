@@ -1,0 +1,26 @@
+node_modules/
+
+# Expo
+.expo/
+dist/
+expo-env.d.ts
+
+# Blood
+.blood/
+.blood-native/
+workspace.blood
+
+# made by npx expo prebuild, run:ios and run:android
+/ios
+/android
+
+# keys
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+.env*.local
+
+.DS_Store
+npm-debug.*
