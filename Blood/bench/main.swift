@@ -125,6 +125,30 @@ let swiftVehicles = swiftCall()
 print("parity: swift=\(swiftVehicles.count) blood=\(bloodVehicles.count) status=\(bloodResponse.status) movements=\(bloodResponse.movements)")
 precondition(swiftVehicles.count == bloodVehicles.count)
 precondition(Set(swiftVehicles.map(\.id)) == Set(bloodVehicles.map(\.id)))
+func sameDate(_ a: Date?, _ b: Date?) -> Bool {
+    switch (a, b) {
+    case (nil, nil): return true
+    case let (x?, y?): return abs(x.timeIntervalSince(y)) < 0.000001
+    default: return false
+    }
+}
+var dateMismatches = 0
+var fieldMismatches = 0
+for sv in swiftVehicles {
+    guard let bv = bloodVehicles.first(where: { $0.id == sv.id }) else { continue }
+    if sv.nextStopovers.count != bv.nextStopovers.count { fieldMismatches += 1 }
+    for i in 0..<min(sv.nextStopovers.count, bv.nextStopovers.count) {
+        let a = sv.nextStopovers[i], b = bv.nextStopovers[i]
+        if a.id != b.id || a.stopID != b.stopID || a.name != b.name
+            || a.arrivalDelay != b.arrivalDelay || a.departureDelay != b.departureDelay
+            || a.platform != b.platform || a.plannedPlatform != b.plannedPlatform
+            || a.isCancelled != b.isCancelled { fieldMismatches += 1 }
+        if !sameDate(a.arrival, b.arrival) || !sameDate(a.plannedArrival, b.plannedArrival)
+            || !sameDate(a.departure, b.departure) || !sameDate(a.plannedDeparture, b.plannedDeparture) { dateMismatches += 1 }
+    }
+}
+print("stopover parity: fieldMismatches=\(fieldMismatches) dateMismatches=\(dateMismatches)")
+precondition(fieldMismatches == 0 && dateMismatches == 0)
 
 func median(_ a: [Double]) -> Double { let s = a.sorted(); return s[s.count/2] }
 func stats(_ name: String, _ xs: [Double]) {
