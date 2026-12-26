@@ -14,7 +14,7 @@ Research, options and evidence: [`../Docs/Blood/README.md`](../Docs/Blood/README
 | `RoutivioRadar/radar.blood` | `std.json` DTOs + `radar_decode(request) -> response` (pure, no I/O) |
 | `RoutivioRadar/c_api.blood` | `@export("rv_radar_decode")` C wire shim (JSON in, JSON out) |
 | `RoutivioRadar/RoutivioRadar.binding` | explicit `blood-swift` schema for the one function |
-| `RoutivioRadar/radar_tests.blood` | 6 Blood tests incl. the live 22.7 KB BVG sample |
+| `RoutivioRadar/radar_tests.blood` | 7 Blood tests incl. the live 22.7 KB BVG sample |
 | `RoutivioRadar/package.blood` | package manifest (`ffi: Ffi { symbols: ["rv_*"] }`) |
 | `scripts/test.sh` | build the std workspace and run the Blood tests |
 | `bench/` | Swift vs Blood decode benchmark (`bench/README.md`, `bench/main.swift`, `bench/radar-sample.json`) |
@@ -58,6 +58,10 @@ Response JSON (camelCase, null for absent optionals):
                  "nextStopovers": [ ... ], "occupancy": "low"|null, "notices": [] } ] }
 ```
 
+Stopover dates are **epoch seconds** (`arrivalEpoch`, `plannedArrivalEpoch`, `departureEpoch`,
+`plannedDepartureEpoch`) parsed in Blood with `std.time.parse_rfc3339`; Swift calls
+`Date(timeIntervalSince1970:)` (no `DateParser`).
+
 Status semantics mirror the Swift decoder it replaces:
 - `ok` — decoded (including a valid empty `[]` response → 0 vehicles).
 - `stale` — `realtimeDataUpdatedAt` outside the original −60 s … +300 s window
@@ -75,7 +79,7 @@ four-corner trapezoid viewport clip (`RadarViewport.contains`).
 ```sh
 # prerequisites: Blood 0.0.23 toolchain at ../.blood-toolchain, a Blood checkout at /tmp/blood-research/blood
 cd Blood
-./scripts/test.sh                 # 6 Blood tests
+./scripts/test.sh                 # 7 Blood tests
 ./scripts/build_package.sh        # rebuild Packages/RoutivioRadar (needs Spikes/blood-swift/tool-build/tool/blood_swift)
 ```
 
@@ -102,9 +106,10 @@ nil and the original Swift decoder runs as the fallback.
 
 ## Performance
 
-Measured: Blood decode 121 µs vs Swift JSONDecoder 227 µs (~1.8×), but end-to-end ≈1.00× because
-Swift model mapping (~5.3 ms, mostly ISO-8601 date parsing) dominates. See
-[`bench/README.md`](bench/README.md); reproduce with `./scripts/bench.sh 1000`.
+Measured after moving date parsing into Blood: **≈22.4× end-to-end** (Swift full path ~6.3 ms vs
+Blood full path ~281 µs on the 22.7 KB sample). Blood returns epoch seconds; Swift no longer runs
+`DateParser`, so its map step is ~5 µs. Before that change it was 1.00× (Swift date parsing
+dominated). See [`bench/README.md`](bench/README.md); reproduce with `./scripts/bench.sh 1000`.
 
 ## Notes and limits of this slice
 

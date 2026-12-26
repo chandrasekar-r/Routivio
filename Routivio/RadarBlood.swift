@@ -49,10 +49,10 @@ private struct RadarBloodStopover: Decodable {
     let name: String
     let latitude: Double?
     let longitude: Double?
-    let arrival: String?
-    let plannedArrival: String?
-    let departure: String?
-    let plannedDeparture: String?
+    let arrivalEpoch: Double?
+    let plannedArrivalEpoch: Double?
+    let departureEpoch: Double?
+    let plannedDepartureEpoch: Double?
     let arrivalDelay: Int?
     let departureDelay: Int?
     let platform: String?
@@ -139,10 +139,10 @@ private extension RadarBloodStopover {
             stopID: stopID,
             name: name,
             coordinate: point,
-            arrival: DateParser.date(arrival),
-            plannedArrival: DateParser.date(plannedArrival),
-            departure: DateParser.date(departure),
-            plannedDeparture: DateParser.date(plannedDeparture),
+            arrival: arrivalEpoch.map { Date(timeIntervalSince1970: $0) },
+            plannedArrival: plannedArrivalEpoch.map { Date(timeIntervalSince1970: $0) },
+            departure: departureEpoch.map { Date(timeIntervalSince1970: $0) },
+            plannedDeparture: plannedDepartureEpoch.map { Date(timeIntervalSince1970: $0) },
             arrivalDelay: arrivalDelay,
             departureDelay: departureDelay,
             platform: platform,

@@ -79,11 +79,14 @@ test "the live BVG sample decodes to 5 M8 vehicles" {
     assert text_of(s0, "stopID") == "900194006"
     assert text_of(s0, "name") == "S Schöneweide/Sterndamm (Berlin)"
     assert text_of(s0, "id") == "900194006-2026-12-26T10:37:00+01:00"
-    assert text_of(s0, "departure") == "2026-12-26T10:37:00+01:00"
+    assert float_of(s0, "departureEpoch") == 1798277820.0
+    assert float_of(s0, "plannedDepartureEpoch") == 1798277820.0
     assert text_of(s0, "platform") == "Pos. 6"
     assert float_of(s0, "latitude") == 52.454242
     let .Some(s1) = at(stops, 1) else { assert false; return }
     assert int_of(s1, "arrivalDelay") == 120
+    assert float_of(s1, "arrivalEpoch") == 1798280820.0
+    assert float_of(s1, "plannedArrivalEpoch") == 1798280700.0
 }
 
 test "the viewport clips vehicles and an empty array is a valid read" {
@@ -143,4 +146,15 @@ test "remark occupancy codes map when the top-level occupancy is absent" {
     assert text_of(v0, "occupancy") == "medium"
     let .Some(notes) = field(v0, "notices") else { assert false; return }
     assert notes.len() == 0
+}
+
+test "ISO-8601 offsets and fractions become the same epoch seconds as the Swift parser" {
+    let text = r#"{"movements":[{"tripId":"t","line":{"id":"L","name":"N"},"location":{"latitude":52.5,"longitude":13.4},"nextStopovers":[{"stop":{"id":"s","name":"s"},"arrival":"2026-12-26T09:37:00Z","departure":"2026-12-26T11:37:00.500+02:00"}]}]}"#
+    let out = ask(text, "", 0.0, wide_corners())
+    let .Some(vs) = field(out, "vehicles") else { assert false; return }
+    let .Some(v0) = at(vs, 0) else { assert false; return }
+    let .Some(stops) = field(v0, "nextStopovers") else { assert false; return }
+    let .Some(s0) = at(stops, 0) else { assert false; return }
+    assert float_of(s0, "arrivalEpoch") == 1798277820.0
+    assert float_of(s0, "departureEpoch") == 1798277820.5
 }

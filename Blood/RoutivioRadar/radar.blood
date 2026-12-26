@@ -117,10 +117,10 @@ struct OutStopover {
     name: str
     latitude: Option<f64>
     longitude: Option<f64>
-    arrival: Option<str>
-    plannedArrival: Option<str>
-    departure: Option<str>
-    plannedDeparture: Option<str>
+    arrivalEpoch: Option<f64>
+    plannedArrivalEpoch: Option<f64>
+    departureEpoch: Option<f64>
+    plannedDepartureEpoch: Option<f64>
     arrivalDelay: Option<i64>
     departureDelay: Option<i64>
     platform: Option<str>
@@ -294,6 +294,18 @@ priv fn out_line(move line: Line) -> OutLine {
     return OutLine { id: line.id.clone(), name: line_name, product: product, operatorName: operator_name, colorHex: color_hex }
 }
 
+/// ISO 8601 text -> Unix epoch seconds (the value Swift `DateParser.date` produced), or None
+/// when the API string does not parse. `std.time.parse_rfc3339` handles fractional seconds and
+/// ±HH:MM offsets; this is the date parsing that used to run in Swift (the benchmark hot spot).
+priv fn epoch_of(text: str) -> Option<f64> {
+    let ts: std.time.Timestamp = try { std.time.parse_rfc3339(text)? } catch { _ => return Option.None }
+    return .Some(ts.ns.to_f64() / 1000000000.0)
+}
+
+priv fn epoch_of_opt(v: Option<str>) -> Option<f64> {
+    return match v { .Some(x) => epoch_of(x), .None => Option.None }
+}
+
 priv fn out_stopover(move s: Stopover) -> Option<OutStopover> {
     let .Some(stop) = s.stop else { return Option.None }
     let lat: Option<f64> = match stop.location { .Some(p) => .Some(p.latitude), .None => Option.None }
@@ -308,6 +320,10 @@ priv fn out_stopover(move s: Stopover) -> Option<OutStopover> {
     }
     let (occ, notices) = service_information(s.occupancy, s.remarks)
     let cancelled: bool = match s.cancelled { .Some(v) => v, .None => false }
+    let arrival_epoch: Option<f64> = epoch_of_opt(s.arrival)
+    let planned_arrival_epoch: Option<f64> = epoch_of_opt(s.plannedArrival)
+    let departure_epoch: Option<f64> = epoch_of_opt(s.departure)
+    let planned_departure_epoch: Option<f64> = epoch_of_opt(s.plannedDeparture)
     let suffix: str = match s.arrival {
         .Some(v) => v,
         .None => match s.departure {
@@ -325,8 +341,8 @@ priv fn out_stopover(move s: Stopover) -> Option<OutStopover> {
     return .Some(OutStopover {
         id: id, stopID: stop.id.clone(), name: stop.name.clone(),
         latitude: lat, longitude: lon,
-        arrival: s.arrival, plannedArrival: s.plannedArrival,
-        departure: s.departure, plannedDeparture: s.plannedDeparture,
+        arrivalEpoch: arrival_epoch, plannedArrivalEpoch: planned_arrival_epoch,
+        departureEpoch: departure_epoch, plannedDepartureEpoch: planned_departure_epoch,
         arrivalDelay: s.arrivalDelay, departureDelay: s.departureDelay,
         platform: platform, plannedPlatform: planned_platform,
         occupancy: occ, notices: notices, cancelled: cancelled,

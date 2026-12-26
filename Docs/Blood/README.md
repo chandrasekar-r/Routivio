@@ -148,7 +148,7 @@ The first production slice was integrated after the research:
   `radar.blood` owns: root shape (object or `[]`), movement → stopover → vehicle mapping via
   `std.json`, timestamp freshness, the `bvg:` prefix, line/operator/colour mapping, stopover ids,
   dates, delays and platforms, occupancy + notices (remark codes), 4-corner trapezoid viewport
-  clipping, and statuses `ok | stale | decodeFailed | badRequest`. Six `blood test` cases cover
+  clipping, and statuses `ok | stale | decodeFailed | badRequest`. Seven `blood test` cases cover
   the live 22.7 KB sample and edge cases (empty, stale both sides, bad JSON, locationless, occupancy).
 - **Generated Swift package `Packages/RoutivioRadar`** — `blood_swift generate` + `package` from
   the binding schema: a Swift 6 `radarDecode(_:) throws -> String` wrapper and a 2-slice (device +
@@ -170,27 +170,28 @@ The first production slice was integrated after the research:
   BVG→VBB failover/cooldown and 5 s poll schedule, URLSession, and trip polyline hydration (radar
   requests use `polylines=false`). That is the planned Phase 1 boundary; the next slice is Phase 2.
 
-## 3.2 Performance — measured: decode ~1.8× faster, end-to-end ≈1.00×
+## 3.2 Performance — measured: decode ≈22× faster after moving mapping/date parsing to Blood
 
-A microbenchmark of the Phase 1 radar path on the live 22.7 KB sample (500–1000 iterations after
-warm-up, `swiftc -O`, Blood `--release`; details in [`../../Blood/bench/README.md`](../../Blood/bench/README.md)):
+Microbenchmark on the live 22.7 KB sample (500–1000 iterations after warm-up, `swiftc -O`, Blood
+`--release`; details in [`../../Blood/bench/README.md`](../../Blood/bench/README.md)):
 
-| Stage | Median |
-| --- | ---: |
-| Swift JSONDecoder decode | 227 µs |
-| Swift map + filter | 5385 µs |
-| Swift full path | 5599 µs |
-| Blood C decode (decode + map + filter) | 121 µs |
-| Swift decode of Blood response JSON | 90 µs |
-| Blood full path | 5577 µs |
-| **End-to-end speedup** | **1.00×** |
+| Stage | Before | After |
+| --- | ---: | ---: |
+| Swift JSONDecoder decode | 227 µs | 255 µs |
+| Swift map + filter | 5385 µs | 6040 µs |
+| **Swift full path** | **5599 µs** | **6300 µs** |
+| Blood C decode | 121 µs | 154 µs |
+| Swift decode of Blood response JSON | 90 µs | 121 µs |
+| Swift map Blood response | 5369 µs | 5.4 µs |
+| **Blood full path** | **5577 µs** | **281 µs** |
+| **End-to-end speedup** | **1.00×** | **≈22.4×** |
 
-So **Phase 1 delivers no measurable app-level speedup** — it is performance-neutral by design. The
-Blood decode itself is ~1.8× faster than `JSONDecoder`, but decode is only ~4% of the work: ~5.3 ms
-is Swift model mapping dominated by `DateParser` (`ISO8601DateFormatter` four times per stopover),
-and the JSON boundary adds ~90 µs to decode the Blood response. Bigger wins would come from moving
-that mapping/date parsing into Blood and returning epoch numbers; even then it is milliseconds on
-a 5 s poll where network RTT dominates.
+Before: Phase 1 returned ISO date strings and Swift ran `DateParser` (`ISO8601DateFormatter`) for
+every stopover — ~5.3–6.0 ms dominated, so Blood was performance-neutral. After: Blood parses the
+dates with `std.time.parse_rfc3339` and returns epoch seconds (`arrivalEpoch` …); Swift builds
+`Date(timeIntervalSince1970:)` directly and its map step drops to ~5 µs. Repeated runs measured
+Swift 6.08–6.85 ms vs Blood 258–299 µs (22.4–23.5×). Remaining cost: Blood C decode ~154 µs +
+Swift decode of the response JSON ~121 µs.
 
 ## 4. Recommendation and plan
 
@@ -295,7 +296,7 @@ Blood path covers the core map workflow.
 | `Spikes/blood-swift/` | Route A proof: Blood `routivio_core`, generated XCFramework, SwiftUI demo app, FINDINGS.md |
 | `Spikes/blood-native/` | Route B proof: blood-native Routivio Berlin screen, FINDINGS.md, screenshots |
 | `Spikes/ui-ios/` | Route C proof: official `ui.ios.Surface` + UIKit host app, FINDINGS.md, screenshots |
-| `Blood/RoutivioRadar/` | **Phase 1** Blood source: decode, C shim, binding schema, 6 tests |
+| `Blood/RoutivioRadar/` | **Phase 1** Blood source: decode, C shim, binding schema, 7 tests |
 | `Blood/scripts/` | `test.sh`, `build_package.sh` |
 | `Packages/RoutivioRadar/` | generated Swift 6 package + iOS XCFramework linked by `Routivio.xcodeproj` |
 | `Routivio/RadarBlood.swift` | Swift bridge to the generated RoutivioRadar module |

@@ -41,8 +41,8 @@ struct BL: Decodable {
 struct BS: Decodable {
     let id: String; let stopID: String; let name: String
     let latitude: Double?; let longitude: Double?
-    let arrival: String?; let plannedArrival: String?
-    let departure: String?; let plannedDeparture: String?
+    let arrivalEpoch: Double?; let plannedArrivalEpoch: Double?
+    let departureEpoch: Double?; let plannedDepartureEpoch: Double?
     let arrivalDelay: Int?; let departureDelay: Int?
     let platform: String?; let plannedPlatform: String?
     let occupancy: String?; let notices: [String]; let cancelled: Bool
@@ -59,8 +59,10 @@ func mapVehicles(_ response: BR) -> [Vehicle] {
             ss.notices = s.notices
             let point: Coordinate? = (s.latitude != nil && s.longitude != nil) ? Coordinate(latitude: s.latitude!, longitude: s.longitude!) : nil
             return Stopover(id: s.id, stopID: s.stopID, name: s.name, coordinate: point,
-                            arrival: DateParser.date(s.arrival), plannedArrival: DateParser.date(s.plannedArrival),
-                            departure: DateParser.date(s.departure), plannedDeparture: DateParser.date(s.plannedDeparture),
+                            arrival: s.arrivalEpoch.map { Date(timeIntervalSince1970: $0) },
+                            plannedArrival: s.plannedArrivalEpoch.map { Date(timeIntervalSince1970: $0) },
+                            departure: s.departureEpoch.map { Date(timeIntervalSince1970: $0) },
+                            plannedDeparture: s.plannedDepartureEpoch.map { Date(timeIntervalSince1970: $0) },
                             arrivalDelay: s.arrivalDelay, departureDelay: s.departureDelay,
                             platform: s.platform, service: ss, isCancelled: s.cancelled,
                             plannedPlatform: s.plannedPlatform)
