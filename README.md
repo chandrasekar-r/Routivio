@@ -81,6 +81,10 @@ The public [Transitous API](https://transitous.org/api/) is for light, noncommer
 
 Run the [iOS checks](BUILD_ON_MAC.md) or [Android checks](Android/README.md) for the platform you changed. For a transit issue, include the city, line, approximate local time, feed label and what you expected to see. Please remove home locations, device identifiers, signing details and private logs from reports.
 
+## Blood rewrite research
+
+We are evaluating a rewrite of the iOS app in [Blood](https://github.com/anomalyco/blood). The options, simulator evidence and phased plan are in [Docs/Blood/README.md](Docs/Blood/README.md); the runnable spikes are in [Spikes](Spikes/README.md).
+
 ## License
 
 Routivio's source code is available under the [MIT License](LICENSE). Map imagery, transit feeds and hosted services have their own terms.

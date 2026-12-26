@@ -1,0 +1,205 @@
+namespace app
+
+const RADAR: str = "https://v6.bvg.transport.rest/radar?north=52.54&west=13.36&south=52.49&east=13.44&results=120&duration=30&frames=0&polylines=false&language=en&pretty=false"
+
+const MAP: str = r#"{"initialRegion":{"latitude":52.52,"longitude":13.405,"latitudeDelta":0.09,"longitudeDelta":0.12},"mapType":"mutedStandard","userInterfaceStyle":"dark","showsCompass":true,"showsBuildings":true,"showsPointsOfInterests":true,"showsScale":false,"pitchEnabled":true,"rotateEnabled":true,"zoomEnabled":true,"scrollEnabled":true,"showsUserLocation":false}"#
+
+const NIGHT: native.Color = native.rgb(0x0C131E)
+const DECK: native.Color = native.rgb(0x162230)
+const LIME: native.Color = native.rgb(0xCCFF57)
+const PALE: native.Color = native.rgb(0xF2F6FA)
+const SOFT: native.Color = native.rgb(0x9FB0C4)
+const ALERT: native.Color = native.rgb(0xFF7B6B)
+
+@derive(Eq, std.Json)
+pub struct Line { name: str = "", product: str = "" }
+
+@derive(Eq, std.Json)
+pub struct Loc { latitude: f64 = 0.0, longitude: f64 = 0.0 }
+
+@derive(Eq, std.Json)
+pub struct Stop { name: str = "" }
+
+@derive(Eq, std.Json)
+pub struct Stopover { stop: Stop = Stop {} }
+
+@derive(Eq, std.Json)
+pub struct Movement {
+    direction: str = "",
+    tripId: str = "",
+    line: Line = Line {},
+    location: Option<Loc> = Option.None,
+    nextStopovers: Vec<Stopover> = [],
+}
+
+@derive(Eq, std.Json)
+pub struct Radar { movements: Vec<Movement> = [] }
+
+@derive(Eq, std.Json)
+pub struct Vehicle { line: str = "", product: str = "", direction: str = "", lat: f64 = 0.0, lon: f64 = 0.0 }
+
+@derive(std.Json)
+pub struct State {
+    loading: bool = true,
+    failed: bool = false,
+    count: u64 = 0,
+    map_ready: bool = false,
+    top: Vec<Vehicle> = [],
+    query: str = "",
+    tapped: str = "",
+}
+
+@derive(Eq)
+pub enum Msg {
+    Loaded(bool, str),
+    MapReady,
+    Tick,
+    Second,
+    Query(str),
+    MapPress(str),
+}
+
+@derive(std.Json)
+pub struct Press { coordinate: Loc = Loc {} }
+
+@derive(std.Json)
+pub struct Pin { coordinate: Loc, title: str, description: str }
+
+pub fn on(mut s: State, move msg: Msg, mut cmds: native.Cmds<Msg>) {
+    match move msg {
+        .Loaded(ok, body) => {
+            s.loading = false
+            s.failed = !ok
+            if !ok { return }
+            let radar = std.json.decode<Radar>(body) catch { _ => { s.failed = true; return } }
+            s.count = radar.movements.len()
+            s.top = top_lines(radar.movements)
+        }
+        .MapReady => { s.map_ready = true }
+        .Tick => {
+            if !s.loading {
+                s.loading = true
+                s.failed = false
+            }
+        }
+        .Second => {}
+        .Query(text) => { s.query = move text }
+        .MapPress(body) => {
+            cmds.log("map press: ${body}")
+            let press = std.json.decode<Press>(body) catch { _ => { s.tapped = "Tapped the map".clone(); return } }
+            s.tapped = "Tapped ${deg4(press.coordinate.latitude)}, ${deg4(press.coordinate.longitude)}"
+        }
+    }
+}
+
+priv fn top_lines(movements: Vec<Movement>) -> Vec<Vehicle> {
+    let out: Vec<Vehicle> = []
+    for i in 0..movements.len() {
+        if out.len() >= 4 { break }
+        let name = movements[i].line.name.clone()
+        if name.len() == 0 { continue }
+        let same = false
+        for j in 0..out.len() { if out[j].line == name { same = true } }
+        if same { continue }
+        let lat = 52.52
+        let lon = 13.405
+        if movements[i].location is .Some(at) { lat = at.latitude; lon = at.longitude }
+        out.push(Vehicle { line: name, product: movements[i].line.product.clone(), direction: movements[i].direction.clone(), lat, lon })
+    }
+    out
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0${n}" } else { "${n}" } }
+
+priv fn pad4(n: i64) -> str {
+    if n < 10 { "000${n}" } else if n < 100 { "00${n}" } else if n < 1000 { "0${n}" } else { "${n}" }
+}
+
+priv fn deg4(x: f64) -> str {
+    let n = (x * 10000.0).to_i64()
+    let whole = n / 10000
+    let frac = n - whole * 10000
+    "${whole}.${pad4(frac)}"
+}
+
+priv fn line_color(product: str) -> native.Color {
+    if product == "subway" { native.rgb(0x5AA7FF) } else if product == "suburban" { native.rgb(0x4CD98A) } else if product == "tram" { native.rgb(0xFF6B5B) } else if product == "bus" { native.rgb(0xC892FF) } else { LIME }
+}
+
+priv fn pin_props(p: Vehicle) -> str {
+    std.json.encode(Pin { coordinate: Loc { latitude: p.lat, longitude: p.lon }, title: p.line.clone(), description: p.direction.clone() })
+}
+
+priv fn header(s: State, clock: str, mut v: native.View<Msg>) {
+    let live = if s.failed { "Offline — retrying" } else if s.loading && s.count == 0 { "Connecting…" } else { "Live BVG · ${s.count} · ${clock}" }
+    let dot = if s.failed { ALERT } else if s.loading { SOFT } else { LIME }
+    v.row("header", native.Style { position: .Absolute, top: v.env.top + 6.0, left: 14.0, right: 14.0, gap: 10.0, align: .Center, padding: 10.0, radius: 22.0, background: NIGHT.fade(0.92), border_width: 1.0, border_color: PALE.fade(0.14) }) { v =>
+        v.col("mark", native.Style { width: 42.0, height: 42.0, radius: 12.0, background: LIME, align: .Center, justify: .Center }) { v =>
+            v.text("letter", "R", native.Style { font_size: 26.0, weight: .Bold, color: NIGHT })
+        }
+        v.col("titles", native.Style { flex: 1.0, gap: 1.0 }) { v =>
+            v.text("city", "Berlin", native.Style { font_size: 24.0, weight: .Bold, color: PALE, letter_spacing: -0.4 })
+            v.row("live", native.Style { gap: 5.0, align: .Center }) { v =>
+                v.space("dot", native.Style { width: 8.0, height: 8.0, radius: 4.0, background: dot })
+                v.text("meta", live, native.Style { font_size: 13.0, color: SOFT, tabular: true })
+            }
+        }
+    }
+}
+
+priv fn dock(s: State, clock: str, mut v: native.View<Msg>) {
+    v.col("dock", native.Style { position: .Absolute, bottom: v.env.bottom + 8.0, left: 14.0, right: 14.0, gap: 8.0, padding: 12.0, radius: 26.0, background: NIGHT.fade(0.94), border_width: 1.0, border_color: PALE.fade(0.13) }) { v =>
+        v.field("where", s.query, native.Field { placeholder: "Where to?", return_key: .Search, keyboard: .Search, autocorrect: false, tint: NIGHT }, native.Style { height: 48.0, radius: 14.0, background: LIME, color: NIGHT, font_size: 18.0, weight: .Semibold, padding_x: 16.0 }) { move t => .Query(move t) }
+        v.row("chips", native.Style { gap: 20.0, padding_x: 4.0 }) { v =>
+            v.text("nearby", "◎  Nearby", native.Style { font_size: 13.0, weight: .Medium, color: PALE })
+            v.text("lines", "⇄  Lines", native.Style { font_size: 13.0, weight: .Medium, color: PALE })
+            v.text("modes", "≡  Modes", native.Style { font_size: 13.0, weight: .Medium, color: PALE })
+        }
+        v.row("stats", native.Style { gap: 8.0, align: .End }) { v =>
+            v.text("count", "${s.count}", native.Style { font_size: 30.0, weight: .Bold, color: LIME, tabular: true })
+            v.text("unit", "vehicles in view", native.Style { font_size: 13.0, color: SOFT, margin_bottom: 5.0 })
+            v.space("gap", native.Style { flex: 1.0 })
+            v.text("stamp", if s.failed { "retrying" } else { "updated ${clock}" }, native.Style { font_size: 12.0, color: SOFT, tabular: true, margin_bottom: 6.0 })
+        }
+        v.col("lines", native.Style { gap: 4.0 }) { v =>
+            for i in 0..s.top.len() {
+                let p = s.top[i]
+                v.row("line${i}", native.Style { gap: 8.0, align: .Center }) { v =>
+                    v.col("badge", native.Style { padding_x: 8.0, padding_y: 3.0, radius: 7.0, background: line_color(p.product) }) { v =>
+                        v.text("name", p.line, native.Style { font_size: 13.0, weight: .Bold, color: NIGHT })
+                    }
+                    v.lines("dir", "→ ${p.direction}", 1, native.Style { flex: 1.0, font_size: 13.0, color: PALE })
+                }
+            }
+        }
+        v.text("tap", if s.tapped.len() > 0 { s.tapped } else { "Tap the map to drop a pin" }, native.Style { font_size: 12.0, color: SOFT })
+    }
+}
+
+pub fn draw(s: State, mut v: native.View<Msg>) {
+    let now = v.clock()
+    let clock = "${now.hour}:${two(now.minute)}"
+
+    v.status_bar(.Light)
+
+    v.col("page", native.Style { flex: 1.0, background: NIGHT }) { v =>
+        v.native("map", "RNMapsMapView", MAP, native.Style { flex: 1.0 }) { v =>
+            v.on_event("onPress") { move e => .MapPress(e.body.clone()) }
+            v.on_event("onMapReady") { move _ => .MapReady }
+            if s.map_ready {
+                for i in 0..s.top.len() {
+                    let p = s.top[i]
+                    v.native("pin${i}", "RNMapsMarker", pin_props(p), native.Style { width: 24.0, height: 24.0 }) { v =>
+                        v.prop_color("pinColor", line_color(p.product))
+                    }
+                }
+            }
+        }
+        header(s, clock, mut v)
+        dock(s, clock, mut v)
+    }
+
+    if s.loading { v.fetch("radar", native.Request { url: RADAR }) { move r => .Loaded(r.ok, r.body.clone()) } }
+    v.every("poll", 20000.0, .Tick)
+    v.every("clock", 1000.0, .Second)
+}

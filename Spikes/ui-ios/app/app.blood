@@ -1,0 +1,115 @@
+/// Official Blood native UI spike: ui.ios.Surface<Msg> hosted by BloodViewController.m.
+namespace ui_ios_spike
+
+pub enum Msg { Inc, Reset, Toggle, Typed(str) }
+
+@derive(Eq)
+pub struct Model {
+    count: u64 = 0u64
+    on: bool = true
+    query: str = ""
+}
+
+struct State {
+    model: Model
+    surface: ui.ios.Surface<Msg>
+}
+
+fn map_paint(mut c: ui.canvas.Ctx) {
+    let road = ui.canvas.StrokeStyle { width: 2.0, ink: ui.Color.srgb(70u8, 80u8, 96u8, 1.0), caps: ui.CAP_ROUND }
+    let river = ui.canvas.StrokeStyle { width: 5.0, ink: ui.Color.srgb(30u8, 70u8, 120u8, 0.9), caps: ui.CAP_ROUND }
+    let route = ui.canvas.StrokeStyle { width: 4.0, ink: ui.Color.srgb(230u8, 60u8, 50u8, 1.0), caps: ui.CAP_ROUND }
+    let dot = ui.canvas.StrokeStyle { width: 6.0, ink: ui.Color.srgb(240u8, 240u8, 245u8, 1.0), caps: ui.CAP_ROUND }
+    c.line(ui.canvas.Pt.new(10.0, 30.0), ui.canvas.Pt.new(300.0, 50.0), road)
+    c.line(ui.canvas.Pt.new(60.0, 8.0), ui.canvas.Pt.new(90.0, 112.0), road)
+    c.line(ui.canvas.Pt.new(200.0, 6.0), ui.canvas.Pt.new(230.0, 114.0), road)
+    c.quad_bezier(ui.canvas.Pt.new(0.0, 90.0), ui.canvas.Pt.new(160.0, 40.0), ui.canvas.Pt.new(326.0, 95.0), river)
+    c.line(ui.canvas.Pt.new(40.0, 88.0), ui.canvas.Pt.new(100.0, 70.0), route)
+    c.line(ui.canvas.Pt.new(100.0, 70.0), ui.canvas.Pt.new(160.0, 74.0), route)
+    c.line(ui.canvas.Pt.new(160.0, 74.0), ui.canvas.Pt.new(215.0, 40.0), route)
+    c.line(ui.canvas.Pt.new(215.0, 40.0), ui.canvas.Pt.new(250.0, 60.0), route)
+    c.arc(ui.canvas.Pt.new(40.0, 88.0), 7.0, 0.0, 6.2832, dot)
+    c.arc(ui.canvas.Pt.new(250.0, 60.0), 7.0, 0.0, 6.2832, dot)
+}
+
+fn draw(s: Model, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets { top: 56.0, left: 20.0, right: 20.0, bottom: 24.0 } })
+    let heading = v.style(ui.Style { font: ui.Font.sized(26.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+    let muted = v.style(ui.Style { color: .Some(t.muted) })
+    let card = v.style(ui.Style { radius: 16.0, corners: .Squircle, bg: .Some(t.surface), border_w: 1.0, border: .Some(t.border), pad: ui.Insets.all(18.0) })
+    let big = v.style(ui.Style { font: ui.Font.sized(52.0, ui.FACE_SEMIBOLD), color: .Some(t.text) })
+    let field_st = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.xy(12.0, 8.0), radius: 10.0, border_w: 1.0, border: .Some(t.border) })
+    v.scroll("root", ui.Box { h: .Fill, style: root }, |mut v| {
+        v.row("head", ui.Box { align: .Center, gap: 8.0 }) { mut v =>
+            v.text("title", "Routivio", heading)
+            v.system_symbol("pin", "mappin.and.ellipse", 24.0, 16.0, 2u8, ui.IconTint.Color { color: ui.Color.srgb(240u8, 240u8, 245u8, 1.0) })
+        }
+        v.text("subtitle", "Blood native UI on iOS", muted)
+        v.col("card", ui.Box { style: card, gap: 12.0 }) { mut v =>
+            v.text("count", "${s.count}", big)
+            v.text("count-label", "Taps received by ui.ios.Surface", muted)
+            ui.kit.button(mut v, "inc", "Tap me", ui.kit.ButtonStyle { kind: .Primary, size: .Lg, radius: 12.0, fill: true }, .Dark, .Inc)
+            ui.kit.button(mut v, "reset", "Reset", ui.kit.ButtonStyle { kind: .Secondary, size: .Md, radius: 10.0 }, .Dark, .Reset)
+            ui.kit.switch(mut v, "toggle", "Night mode", s.on, .Toggle, .Dark)
+            v.field("query", "Where to?", s.query, ui.FieldSpec { w: .Fill, h: .Fixed(40.0), style: field_st }, |move text| { .Typed(text) })
+            v.canvas_static("map", ui.Size { w: 326.0, h: 120.0 }, map_paint)
+        }
+        v.text("foot", "ui.ios.Surface + BloodViewController.m + ui_metal iOS", muted)
+    })
+}
+
+fn on(mut s: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg {
+        .Inc => { s.count = s.count + 1u64 }
+        .Reset => { s.count = 0u64 }
+        .Toggle => { s.on = !s.on }
+        .Typed(text) => { s.query = text.clone() }
+    }
+    move cmds
+}
+
+@export("blood_ios_open")
+pub fn ios_open(snapshot: [u8]) -> u64 {
+    let model = Model {}
+    if snapshot.len() >= 9u64 {
+        let c = 0u64
+        for i in 0..8u64 { c = c | (snapshot[i].to_u64() << (8u64 * i)) }
+        model.count = c
+        model.on = snapshot[8u64] != 0u8
+    }
+    let surface = ui.ios.Surface.new<Msg>(1024u64, ui.tokens.Theme.Dark)
+    std.hot.box_new<State>(State { model, surface })
+}
+
+@export("blood_ios_event")
+pub fn ios_event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce: bool, text: [u8]) -> u32 needs { ui.WindowHost } {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u32 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    let _ = reduce
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    ui.ios.route_with(mut s.surface.window, mut s.model, ev, draw, on)
+    if kind == ui.engine.EV_COMMIT || kind == ui.engine.EV_PREEDIT {
+        let typed = std.text.from_utf8_lossy(text)
+        if ui.engine.HostEvent.ime_input(ev, move typed) is .Some(inp) {
+            s.surface.window.input_with(mut s.model, inp, draw, on)
+        }
+    }
+    if kind == ui.engine.EV_TICK { s.surface.frame_with(s.model, handle, draw) }
+    let dirty = kind == ui.engine.EV_UP || kind == ui.engine.EV_COMMIT || kind == ui.engine.EV_PREEDIT
+    let budget: u32 = if ui.engine.current_field(s.surface.window, s.surface.window.eph.focus) is .Some(_) { 256u32 } else { 0u32 }
+    s.surface.requests(budget, dirty)
+}
+
+@export("blood_ios_snapshot")
+pub fn ios_snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(s) = std.hot.try_box_take<State>(handle) else { return 0u64 }
+    defer { std.hot.box_put<State>(handle, move s) }
+    if out.len() < 9u64 { return 9u64 }
+    for i in 0..8u64 { out[i] = (s.model.count >> (8u64 * i)).to_u8() }
+    out[8u64] = if s.model.on { 1u8 } else { 0u8 }
+    9u64
+}
+
+@export("blood_ios_close")
+pub fn ios_close(handle: u64) -> bool { std.hot.try_box_drop<State>(handle) }

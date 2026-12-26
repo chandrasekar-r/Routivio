@@ -24,3 +24,26 @@ local.properties
 *.keystore
 *.jks
 .idea/
+# Blood research spikes: local toolchain, caches, dependency installs and build outputs
+/.blood-toolchain/
+/.blood-cache/
+/.blood-cache-*/
+/.blood-spike/
+Spikes/**/node_modules/
+Spikes/**/.venv/
+Spikes/**/.cache/
+Spikes/**/.expo/
+Spikes/**/.expo-home/
+Spikes/**/.npm-cache/
+Spikes/**/.npm-logs/
+Spikes/**/.blood-cache/
+Spikes/**/.blood-native/
+Spikes/**/.zig-cache/
+Spikes/**/.zig-global-cache/
+Spikes/**/build/
+Spikes/**/DerivedData/
+Spikes/blood-swift/dev-workspace/
+Spikes/blood-swift/tool-build/
+Spikes/ui-ios/host/UiIosSpike.app/
+Spikes/ui-ios/host/*.a
+

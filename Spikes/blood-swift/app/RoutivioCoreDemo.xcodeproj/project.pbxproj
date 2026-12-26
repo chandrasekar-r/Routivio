@@ -1,0 +1,355 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		105057F363080ACCDD2EFCAB /* RoutivioCoreDemoApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = E93CA74F2A335E18020EBE6C /* RoutivioCoreDemoApp.swift */; };
+		4219EDA29F26C11F7A7FDB14 /* RoutivioCore in Frameworks */ = {isa = PBXBuildFile; productRef = 47EE9382CA2D674F53F8DDDB /* RoutivioCore */; };
+		89B40573352810E740A92A31 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DF2B336D732D5D0B49FE370 /* ContentView.swift */; };
+		B517162DDB4ABE095730B63D /* radar-sample.json in Resources */ = {isa = PBXBuildFile; fileRef = D9B1C968D56D83B7A780DD56 /* radar-sample.json */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		802548885028E846DCF9223C /* RoutivioCoreDemo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = RoutivioCoreDemo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8DF2B336D732D5D0B49FE370 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		A5FAB707D09EA97C39922C28 /* RoutivioCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RoutivioCore; path = ../generated/RoutivioCore; sourceTree = SOURCE_ROOT; };
+		BE92AA26260EBDD6A65B3FEC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		D9B1C968D56D83B7A780DD56 /* radar-sample.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "radar-sample.json"; sourceTree = "<group>"; };
+		E93CA74F2A335E18020EBE6C /* RoutivioCoreDemoApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutivioCoreDemoApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		454D6D0D2BA98890B71793EC /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4219EDA29F26C11F7A7FDB14 /* RoutivioCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		070F76F73417E89F37F1943C = {
+			isa = PBXGroup;
+			children = (
+				6945F97BDB9A4380168C89A9 /* Packages */,
+				A0F1DD878AB41C6219349A7F /* RoutivioCoreDemo */,
+				4509969840E9D8ED175CD50F /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		4509969840E9D8ED175CD50F /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				802548885028E846DCF9223C /* RoutivioCoreDemo.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		6945F97BDB9A4380168C89A9 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				A5FAB707D09EA97C39922C28 /* RoutivioCore */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		A0F1DD878AB41C6219349A7F /* RoutivioCoreDemo */ = {
+			isa = PBXGroup;
+			children = (
+				8DF2B336D732D5D0B49FE370 /* ContentView.swift */,
+				BE92AA26260EBDD6A65B3FEC /* Info.plist */,
+				D9B1C968D56D83B7A780DD56 /* radar-sample.json */,
+				E93CA74F2A335E18020EBE6C /* RoutivioCoreDemoApp.swift */,
+			);
+			path = RoutivioCoreDemo;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		08A01401190A054A366B8A2F /* RoutivioCoreDemo */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1F1DB47F48A76747F21D5C34 /* Build configuration list for PBXNativeTarget "RoutivioCoreDemo" */;
+			buildPhases = (
+				0263179AD859737ED6632783 /* Sources */,
+				7DB8C9A1B5F2DDDB7BE29877 /* Resources */,
+				454D6D0D2BA98890B71793EC /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RoutivioCoreDemo;
+			packageProductDependencies = (
+				47EE9382CA2D674F53F8DDDB /* RoutivioCore */,
+			);
+			productName = RoutivioCoreDemo;
+			productReference = 802548885028E846DCF9223C /* RoutivioCoreDemo.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		21132D2A495559F49380A685 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 2730;
+				TargetAttributes = {
+					08A01401190A054A366B8A2F = {
+						DevelopmentTeam = "";
+					};
+				};
+			};
+			buildConfigurationList = 0BC9328C516072B259E7A6AB /* Build configuration list for PBXProject "RoutivioCoreDemo" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 070F76F73417E89F37F1943C;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				3C4F99FFA008FFF3D83E9384 /* XCLocalSwiftPackageReference "../generated/RoutivioCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 4509969840E9D8ED175CD50F /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				08A01401190A054A366B8A2F /* RoutivioCoreDemo */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		7DB8C9A1B5F2DDDB7BE29877 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B517162DDB4ABE095730B63D /* radar-sample.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0263179AD859737ED6632783 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				89B40573352810E740A92A31 /* ContentView.swift in Sources */,
+				105057F363080ACCDD2EFCAB /* RoutivioCoreDemoApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		0FE69B19E15E7BB5E1E1CE1B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		32CD54D8C17D3A1A89BB2093 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGN_IDENTITY = "";
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		78510BD04B132D680D1011C7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = RoutivioCoreDemo/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.routivio.spike.routiviocoredemo;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		8E338D0AD05EF78F5B412362 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = RoutivioCoreDemo/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.4;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.routivio.spike.routiviocoredemo;
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		0BC9328C516072B259E7A6AB /* Build configuration list for PBXProject "RoutivioCoreDemo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0FE69B19E15E7BB5E1E1CE1B /* Debug */,
+				32CD54D8C17D3A1A89BB2093 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		1F1DB47F48A76747F21D5C34 /* Build configuration list for PBXNativeTarget "RoutivioCoreDemo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				78510BD04B132D680D1011C7 /* Debug */,
+				8E338D0AD05EF78F5B412362 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		3C4F99FFA008FFF3D83E9384 /* XCLocalSwiftPackageReference "../generated/RoutivioCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../generated/RoutivioCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		47EE9382CA2D674F53F8DDDB /* RoutivioCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RoutivioCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 21132D2A495559F49380A685 /* Project object */;
+}

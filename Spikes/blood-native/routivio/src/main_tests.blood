@@ -1,0 +1,41 @@
+namespace app
+
+const SAMPLE: str = r#"{"movements":[{"direction":"S+U Hauptbahnhof","tripId":"a","line":{"name":"M8","product":"tram"},"location":{"latitude":52.52,"longitude":13.41},"nextStopovers":[{"stop":{"name":"X"}}]},{"direction":"Flughafen BER","tripId":"b","line":{"name":"FEX","product":"express"},"location":{"latitude":52.5,"longitude":13.4}},{"direction":"Hauptbahnhof","tripId":"c","line":{"name":"M8","product":"tram"},"location":{"latitude":52.53,"longitude":13.39}}]}"#
+
+test "the radar response fills the live count and the top lines" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    assert t.has("page/map")
+    assert t.called("http", "fetch").contains("v6.bvg.transport.rest/radar")
+    t.reply("http", 200, SAMPLE)
+    assert t.app.state.count == 3
+    assert t.app.state.top.len() == 2
+    assert t.text("page/header/titles/live/meta").contains("3")
+    assert t.text("page/dock/lines/line0/badge/name") == "M8"
+    assert t.text("page/dock/lines/line1/badge/name") == "FEX"
+    assert t.text("page/dock/stats/count") == "3"
+}
+
+test "a map press reports its coordinate" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.view_event("page/map", "onPress", "{\"coordinate\":{\"latitude\":52.5201,\"longitude\":13.4051}}")
+    assert t.app.state.tapped == "Tapped 52.5201, 13.4051"
+    assert t.text("page/dock/tap") == "Tapped 52.5201, 13.4051"
+}
+
+test "typing a destination updates the search field" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.type_text("page/dock/where", "Alexanderplatz")
+    assert t.app.state.query == "Alexanderplatz"
+}
+
+test "the poll timer asks the radar again" {
+    let t = native.Test.open<State, Msg>(State {}, draw, on)
+    t.reply("http", 200, SAMPLE)
+    assert t.app.state.count == 3
+    t.wait(20000.0)
+    assert t.app.state.loading
+    assert t.called("http", "fetch").contains("v6.bvg.transport.rest/radar")
+    t.reply("http", 200, SAMPLE)
+    assert !t.app.state.loading
+    assert t.app.state.count == 3
+}

@@ -1,0 +1,206 @@
+/// Pure Routivio domain math: the parts of Drive.swift that never touch MapKit.
+namespace routivio_core;
+
+/// A WGS-84 position in degrees.
+@derive(Copy, Eq, abi.Swift)
+pub struct GeoPoint {
+    latitude: f64
+    longitude: f64
+}
+
+/// The entry and exit velocity ramps of a timed drive (Drive.pose).
+@derive(Copy, Eq, abi.Swift)
+pub struct DriveRamps {
+    entry: f64
+    exit: f64
+}
+
+/// What Drive.pose needs to place a vehicle: progress along a..b, the
+/// instantaneous velocity factor, ground speed and arc position.
+@derive(Copy, Eq, abi.Swift)
+pub struct DriveProfile {
+    progress: f64
+    velocity: f64
+    speed_mps: f64
+    arc: f64
+}
+
+const EARTH_RADIUS_M: f64 = 6371008.8;
+
+/// Great-circle distance in metres (haversine, IUGG mean Earth radius).
+@derive(abi.Swift)
+pub fn haversine_m(a: GeoPoint, b: GeoPoint) -> f64 {
+    let lat1: f64 = a.latitude * std.f64.PI / 180.0
+    let lat2: f64 = b.latitude * std.f64.PI / 180.0
+    let dlat: f64 = (b.latitude - a.latitude) * std.f64.PI / 180.0
+    let dlon: f64 = (b.longitude - a.longitude) * std.f64.PI / 180.0
+    let s1: f64 = std.f64.sin(dlat / 2.0)
+    let s2: f64 = std.f64.sin(dlon / 2.0)
+    let h: f64 = s1 * s1 + std.f64.cos(lat1) * std.f64.cos(lat2) * s2 * s2
+    let hc: f64 = std.f64.min(1.0, std.f64.max(0.0, h))
+    2.0 * EARTH_RADIUS_M * std.f64.atan2(hc.sqrt(), (1.0 - hc).sqrt())
+}
+
+/// Initial great-circle bearing from `a` to `b`, degrees clockwise from north in [0, 360).
+@derive(abi.Swift)
+pub fn bearing_deg(a: GeoPoint, b: GeoPoint) -> f64 {
+    let lat1: f64 = a.latitude * std.f64.PI / 180.0
+    let lat2: f64 = b.latitude * std.f64.PI / 180.0
+    let dlon: f64 = (b.longitude - a.longitude) * std.f64.PI / 180.0
+    let y: f64 = std.f64.sin(dlon) * std.f64.cos(lat2)
+    let x: f64 = std.f64.cos(lat1) * std.f64.sin(lat2) - std.f64.sin(lat1) * std.f64.cos(lat2) * std.f64.cos(dlon)
+    let deg: f64 = std.f64.atan2(y, x) * 180.0 / std.f64.PI
+    if deg < 0.0 { deg + 360.0 } else { deg }
+}
+
+/// The shortest signed angle from `b` to `a`, in (-pi, pi]. Matches Drive.swift's atan2(sin, cos).
+@derive(abi.Swift)
+pub fn angle_delta(a: f64, b: f64) -> f64 {
+    std.f64.atan2(std.f64.sin(a - b), std.f64.cos(a - b))
+}
+
+/// The camera yaw step from FollowPose.init(position:heading:bearing:elapsed:bounds:reduced:).
+@derive(abi.Swift)
+pub fn follow_turn(heading: f64, bearing: f64, elapsed: f64, reduced: bool) -> f64 {
+    let delta: f64 = angle_delta(heading, bearing)
+    if reduced || std.f64.abs(delta) <= 0.003 { return 0.0 }
+    let dt: f64 = std.f64.min(0.05, std.f64.max(0.0, elapsed))
+    delta * (1.0 - std.f64.exp(-4.0 * dt))
+}
+
+/// entry/exit fractions of a Drive.pose duration; a negative braking_duration means no braking ramp.
+@derive(abi.Swift)
+pub fn drive_ramps(duration: f64, braking_duration: f64) -> DriveRamps {
+    if duration <= 0.0 { return DriveRamps { entry: 0.0, exit: 0.0 } }
+    let entry: f64 = std.f64.min(0.22, 1.8 / duration)
+    let exit: f64 = if braking_duration >= 0.0 { braking_duration / duration } else { std.f64.min(0.25, 2.2 / duration) }
+    DriveRamps { entry, exit }
+}
+
+/// Drive.pose's velocity profile: integrate entry, cruise and exit ramps so the area is 1.
+@derive(abi.Swift)
+pub fn drive_profile(now: f64, began: f64, duration: f64, a: f64, b: f64, speed_ratio: f64, entry: f64, exit: f64, timed: bool) -> DriveProfile {
+    let t: f64 = std.f64.min(1.0, std.f64.max(0.0, (now - began) / duration))
+    let cruise: f64 = (1.0 - speed_ratio * entry / 2.0) / (1.0 - (entry + exit) / 2.0)
+    let velocity: f64 = if timed {
+        1.0
+    } else if t < entry {
+        let u: f64 = t / entry
+        speed_ratio + (cruise - speed_ratio) * u
+    } else if t > 1.0 - exit {
+        cruise * (1.0 - t) / exit
+    } else {
+        cruise
+    }
+    let progress: f64 = if timed {
+        t
+    } else if t < entry {
+        t * (speed_ratio + velocity) / 2.0
+    } else if t > 1.0 - exit {
+        1.0 - velocity * (1.0 - t) / 2.0
+    } else {
+        cruise * t + (speed_ratio - cruise) * entry / 2.0
+    }
+    let f: f64 = std.f64.min(1.0, std.f64.max(0.0, progress))
+    let speed: f64 = std.f64.abs(b - a) * velocity / duration
+    let arc: f64 = a + (b - a) * f
+    DriveProfile { progress: f, velocity, speed_mps: speed, arc }
+}
+
+/// A summary of a BVG radar payload (https://v6.bvg.transport.rest/radar).
+@derive(Copy, Eq, abi.Swift)
+pub struct RadarSummary {
+    parsed: bool
+    movements: u32
+    stopovers: u32
+    delayed_stopovers: u32
+    max_delay_s: i32
+    first_lat: f64
+    first_lon: f64
+    updated_at: i64
+}
+
+priv fn radar_get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    try { .Some(v.get(key)?) } catch { e => { let _ = e; .None } }
+}
+
+priv fn radar_at(v: std.json.Value, i: u64) -> Option<std.json.Value> {
+    try { .Some(v.at(i)?) } catch { e => { let _ = e; .None } }
+}
+
+priv fn radar_i64(v: std.json.Value, key: str) -> i64 {
+    match radar_get(v, key) {
+        .Some(x) => x.as_i64() ?? 0,
+        .None => 0,
+    }
+}
+
+priv fn radar_f64(v: std.json.Value, key: str) -> f64 {
+    match radar_get(v, key) {
+        .Some(x) => x.as_f64() ?? 0.0,
+        .None => 0.0,
+    }
+}
+
+/// Decode the parts of a BVG radar response a map pin needs: movement and stopover counts,
+/// positive departure delays, the first vehicle position and the update timestamp.
+/// Malformed JSON returns `parsed: false` instead of failing (abi.Swift has no error wire).
+@derive(abi.Swift)
+pub fn radar_summary(text: str) -> RadarSummary {
+    let empty: RadarSummary = RadarSummary {
+        parsed: false, movements: 0, stopovers: 0, delayed_stopovers: 0, max_delay_s: 0,
+        first_lat: 0.0, first_lon: 0.0, updated_at: 0,
+    }
+    let doc: std.json.Value = try { std.json.Value.parse(text)? } catch { e => { let _ = e; return empty } }
+    let updated: i64 = radar_i64(doc, "realtimeDataUpdatedAt")
+    let .Some(mv) = radar_get(doc, "movements") else {
+        return RadarSummary { parsed: true, updated_at: updated, ..empty }
+    }
+    let movements: u64 = 0
+    let stopovers: u64 = 0
+    let delayed: u64 = 0
+    let max_delay: i64 = 0
+    let first_lat: f64 = 0.0
+    let first_lon: f64 = 0.0
+    let i: u64 = 0
+    while i < mv.len() {
+        let .Some(item) = radar_at(mv, i) else { break }
+        if i == 0 {
+            match radar_get(item, "location") {
+                .Some(location) => {
+                    first_lat = radar_f64(location, "latitude")
+                    first_lon = radar_f64(location, "longitude")
+                },
+                .None => (),
+            }
+        }
+        movements += 1
+        match radar_get(item, "nextStopovers") {
+            .Some(stops) => {
+                let j: u64 = 0
+                while j < stops.len() {
+                    let .Some(stop) = radar_at(stops, j) else { break }
+                    stopovers += 1
+                    let delay: i64 = radar_i64(stop, "departureDelay")
+                    if delay > 0 {
+                        delayed += 1
+                        if delay > max_delay { max_delay = delay }
+                    }
+                    j += 1
+                }
+            },
+            .None => (),
+        }
+        i += 1
+    }
+    RadarSummary {
+        parsed: true,
+        movements: movements.to_u32(),
+        stopovers: stopovers.to_u32(),
+        delayed_stopovers: delayed.to_u32(),
+        max_delay_s: max_delay.to_i32(),
+        first_lat: first_lat,
+        first_lon: first_lon,
+        updated_at: updated,
+    }
+}

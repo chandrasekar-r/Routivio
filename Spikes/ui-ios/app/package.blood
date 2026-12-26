@@ -1,0 +1,7 @@
+Package {
+    name: "ui_ios_spike"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi { symbols: ["blood_ios_open", "blood_ios_event", "blood_ios_snapshot", "blood_ios_close", "blood_ui_*"] }
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }, Dep { name: "ui.tokens", source: .Blood }]
+}
