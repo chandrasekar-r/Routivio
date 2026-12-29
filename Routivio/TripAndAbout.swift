@@ -24,10 +24,14 @@ extension Station {
             if let bus = live, details?.isCancelled != true {
                 if let stop = bus.nextStop {
                     HStack {
-                        Text("Next · " + stop.name)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Label("Next stop", systemImage: "location.north.circle.fill")
+                                .font(.caption.bold()).foregroundStyle(Color.lime)
+                            Text(stop.name).font(.headline)
+                        }
                         Spacer()
-                        if let date = stop.effectiveDate { Text(date,style:.time).bold() }
-                    }.row()
+                        if let date = stop.effectiveDate { Text(date,style:.time).bold().monospacedDigit() }
+                    }.row(selected: true)
                 }
                 Button {
                     feed.startFollowing(bus, exit: nil)

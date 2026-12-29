@@ -8,6 +8,10 @@ extension CLLocationCoordinate2D {
 extension Color {
     static let night = Color(red: 0.047, green: 0.075, blue: 0.116)
     static let deck = Color(red: 0.099, green: 0.137, blue: 0.19)
+    static let deckRaised = Color(red: 0.125, green: 0.18, blue: 0.235)
+    static let edge = Color(red: 0.204, green: 0.267, blue: 0.325)
+    static let muted = Color(red: 0.647, green: 0.714, blue: 0.773)
+    static let selectedDeck = Color(red: 0.141, green: 0.20, blue: 0.169)
     static let lime = Color(red: 0.8, green: 1, blue: 0.34)
 }
 
@@ -53,6 +57,18 @@ extension View {
         background(Color.night.opacity(0.96), in: .rect(cornerRadius: radius))
             .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.13)).allowsHitTesting(false) }
             .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
+    }
+    func surfaceCard(selected: Bool = false, radius: CGFloat = 18) -> some View {
+        background(selected ? Color.selectedDeck : Color.deck, in: .rect(cornerRadius: radius))
+            .overlay {
+                RoundedRectangle(cornerRadius: radius).strokeBorder(selected ? Color.lime : Color.edge,
+                                                                      lineWidth: selected ? 1.5 : 1)
+                    .allowsHitTesting(false)
+            }
+    }
+    func secondaryAction() -> some View {
+        font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 48)
+            .foregroundStyle(Color.lime).surfaceCard(radius: 14)
     }
     func primaryAction() -> some View {
         font(.headline).frame(maxWidth: .infinity, minHeight: 50).foregroundStyle(Color.night)

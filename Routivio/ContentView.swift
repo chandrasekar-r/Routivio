@@ -71,6 +71,7 @@ struct Atlas: View {
                 }
                 Spacer(minLength: 0)
                 controls
+                if height != .compact { recovery }
                 dock
             }
             .padding(.horizontal, 14).padding(.vertical, 6).frame(maxWidth: 620)
@@ -86,7 +87,13 @@ struct Atlas: View {
         .sheet(item: $feed.activeSheet) { page in
             Station(page: page, feed: feed, plan: plan, gps: gps, lens: lens)
                 .presentationBackground(Color.night).presentationCornerRadius(30)
-                .presentationDetents([.medium,.large]).presentationDragIndicator(.visible)
+                .presentationDetents(sheetDetents(page)).presentationDragIndicator(.visible)
+                .preferredColorScheme(.dark).tint(.lime).buttonStyle(Keycap())
+        }
+        .sheet(isPresented: $modes) {
+            modePicker
+                .presentationBackground(Color.night).presentationCornerRadius(30)
+                .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
                 .preferredColorScheme(.dark).tint(.lime).buttonStyle(Keycap())
         }
         .task {
@@ -183,6 +190,13 @@ struct Atlas: View {
         }
     }
 
+    private func sheetDetents(_ page: AppSheet) -> Set<PresentationDetent> {
+        switch page {
+        case .search, .originSearch, .routes, .routeDetails, .lines, .stop: return [.large]
+        default: return [.medium, .large]
+        }
+    }
+
     private func releaseCamera() {
         firstFix = false
         feed.followedVehicleID = nil
@@ -193,18 +207,18 @@ struct Atlas: View {
         HStack(spacing: 8) {
             Button { Task { await feed.refreshAll() } } label: {
                 HStack(spacing: 10) {
-                    RoutivioMark(size: 32)
+                    RoutivioMark(size: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(feed.mapCity).font(.headline.weight(.black)).tracking(-0.5)
                             .lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
                         HStack(spacing: 4) {
                             Circle().fill(feed.feedState == .live ? Color.lime : .orange).frame(width: 6,height: 6)
                             Text(feed.radarLabel)
-                            Text("· \(feed.displayedVehicles.count)").bold()
+                            Text("· \(feed.displayedVehicles.count) vehicles").bold()
                             if !feed.europeanMap, let time = feed.lastUpdated { Text(time, style: .time).foregroundStyle(.secondary) }
                         }.font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
                     }
-                }.padding(.horizontal,14).frame(minHeight: 54).panel(19)
+                }.padding(.horizontal,14).frame(minHeight: 60).panel(20)
             }.accessibilityHint("Refresh live positions")
             Spacer(minLength: 0)
             if let w = feed.weather {
@@ -282,11 +296,13 @@ struct Atlas: View {
                 HStack {
                     Ticket(line: vehicle.line)
                     VStack(alignment: .leading) {
+                        Label("Following", systemImage: "location.north.circle.fill").font(.caption.bold()).foregroundStyle(Color.lime)
                         Text(vehicle.direction).font(.headline).lineLimit(1)
                         Text(feed.followIsLastKnown ? "Last known position" :
                              feed.followedRailLevel == .tunnel ? "Underground" :
                              vehicle.nextStop.map { "Next · " + $0.name } ?? "Following vehicle")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(Color.muted)
+                        Timing(seconds: vehicle.delay)
                     }
                     Spacer()
                     Button {
@@ -299,23 +315,9 @@ struct Atlas: View {
                     .disabled(feed.followedRailLevel == .tunnel)
                     .accessibilityLabel(feed.followedRailLevel == .tunnel ? "Street camera available above ground" :
                                         feed.streetFollowCamera ? "Switch to centered camera" : "Switch to street camera")
-                    Button("End") { feed.followedVehicleID = nil }.foregroundStyle(Color.lime).frame(minHeight: 44)
+                    Button("End") { feed.followedVehicleID = nil }.font(.subheadline.bold()).foregroundStyle(Color.lime).frame(minWidth: 44, minHeight: 44).surfaceCard(radius: 12)
                 }.padding(8)
             } else {
-                if modes {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack {
-                            ForEach(TransitProduct.allCases.filter { $0 != .unknown }) { item in
-                                let on = feed.enabledProducts.contains(item)
-                                Button { feed.toggleProduct(item) } label: {
-                                    Label(item.title, systemImage: on ? "checkmark.circle.fill" : "circle")
-                                        .font(.subheadline.bold()).padding(.horizontal, 12).frame(height:44)
-                                        .foregroundStyle(on ? Color.lime : .secondary).background(Color.deck,in: Capsule())
-                                }.accessibilityAddTraits(on ? .isSelected : [])
-                            }
-                        }
-                    }.transition(.move(edge: .bottom).combined(with: .opacity))
-                }
                 if let path = plan.activeRoute {
                     TimelineView(.periodic(from: .now, by: 15)) { context in
                         if let ride = path.incomingRide(at: context.date, vehicles: feed.mapVehicles) {
@@ -338,7 +340,7 @@ struct Atlas: View {
                                 } else {
                                     Text("Location unavailable").font(.caption).foregroundStyle(.secondary)
                                 }
-                            }.padding(.horizontal, 10)
+                            }.padding(12).surfaceCard(selected: true, radius: 16)
                         }
                     }
                     HStack {
@@ -363,16 +365,65 @@ struct Atlas: View {
                 HStack {
                     tab("Nearby","mappin.and.ellipse") { feed.activeSheet = .nearby }
                     tab("Lines","point.3.connected.trianglepath.dotted") { feed.activeSheet = .lines }
-                    tab("Modes","slider.horizontal.3") { withAnimation(reduced ? nil : .snappy) { modes.toggle() } }
-                        .foregroundStyle(modes ? Color.lime : .white)
+                    tab("Modes","slider.horizontal.3") { modes = true }
                 }
             }
         }.padding(10).panel(26)
     }
 
+
+    @ViewBuilder private var recovery: some View {
+        if plan.activeRoute == nil, feed.followedVehicleID == nil, feed.displayedVehicles.isEmpty,
+           (feed.radarLabel == "Zoom in for transit" || feed.feedState == .live) {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(feed.radarLabel == "Zoom in for transit" ? "Zoom in to see vehicles" : "No vehicles in this view",
+                      systemImage: "map").font(.subheadline.bold())
+                Text("Try a closer view, another area or different transport modes.")
+                    .font(.caption).foregroundStyle(Color.muted)
+                HStack {
+                    Button { lens.zoom(0.35) } label: { Label("Zoom in", systemImage: "plus.magnifyingglass").secondaryAction() }
+                    Button { modes = true } label: { Label("Modes", systemImage: "slider.horizontal.3").secondaryAction() }
+                }
+            }.padding(12).panel(20)
+        }
+    }
+
+    private var modePicker: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Transport modes").font(.title.bold()).tracking(-0.7)
+                Spacer()
+                Button { modes = false } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44).background(Color.deck, in: Circle())
+                }.accessibilityLabel("Close")
+            }
+            Text("Choose which vehicles appear on the map.").font(.subheadline).foregroundStyle(Color.muted)
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 10)], spacing: 10) {
+                    ForEach(TransitProduct.allCases.filter { $0 != .unknown }) { item in
+                        let on = feed.enabledProducts.contains(item)
+                        Button { feed.toggleProduct(item) } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: item.symbol).foregroundStyle(on ? Color.lime : Color.muted)
+                                Text(item.title).font(.subheadline.bold())
+                                Spacer(minLength: 0)
+                                Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(on ? Color.lime : Color.muted)
+                            }.padding(12).frame(minHeight: 56).surfaceCard(selected: on, radius: 14)
+                        }.accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+            Button { modes = false } label: { Text("Done").primaryAction() }
+        }.padding(20).foregroundStyle(.white)
+    }
+
     private func tab(_ name: String,_ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(name,systemImage:icon).font(.footnote.bold()).frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
+            VStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundStyle(Color.lime)
+                Text(name).font(.caption.bold())
+            }.frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
         }
     }
 }

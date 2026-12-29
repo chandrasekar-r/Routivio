@@ -8,6 +8,7 @@ struct Station: View {
     @ObservedObject var gps: LocationManager
     let lens: Lens
     @State var query = ""
+    @State var selectedSuggestionID: String?
     @State private var showsAlertSettings = false
     @EnvironmentObject private var alerts: SavedLineAlerts
     @State private var liftResult: Result<[LiftOutage], Error>?
@@ -24,7 +25,7 @@ struct Station: View {
         switch page {
         case .lines: "Active lines"
         case .nearby: "Nearby stops"
-        case .stop: feed.selectedStop?.name ?? "Departures"
+        case .stop: "Departures"
         case .vehicle: "Trip tracker"
         case .search: "Where to?"
         case .originSearch: "Starting point"
@@ -37,12 +38,12 @@ struct Station: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(title).font(.title2.bold()).tracking(-0.7).lineLimit(2)
+                Text(title).font(.title.bold()).tracking(-0.7).lineLimit(2)
                 Spacer()
                 Button { reload() } label: { Image(systemName:"arrow.clockwise").frame(width:44,height:44) }
                     .accessibilityLabel("Refresh")
                 Button { feed.closeSheet() } label: {
-                    Image(systemName:"xmark").font(.headline).frame(width:40,height:40).background(Color.deck,in:Circle())
+                    Image(systemName:"xmark").font(.headline).frame(width:44,height:44).background(Color.deck,in:Circle())
                 }.accessibilityLabel("Close")
             }.padding(.horizontal,20).padding(.top,20).padding(.bottom,12)
             ScrollView {
@@ -62,6 +63,10 @@ struct Station: View {
                 }.padding(.horizontal,20).padding(.bottom,30)
             }.scrollDismissesKeyboard(.interactively)
             .refreshable { reload() }
+            if page == .routes, selectedRouteSuggestion != nil, !plan.isLoadingRoutes, plan.routeError == nil {
+                showSelectedRoute.padding(.horizontal, 20).padding(.vertical, 10)
+                    .background(Color.night)
+            }
         }.foregroundStyle(.white)
         .task(id:page) {
             switch page {
@@ -93,27 +98,27 @@ struct Station: View {
     }
 
     func caption(_ value:String) -> some View {
-        Text(value).font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+        Text(value).font(.footnote.weight(.medium)).foregroundStyle(Color.muted)
     }
     func field(_ hint:String,_ binding:Binding<String>) -> some View {
         HStack {
             Image(systemName:"magnifyingglass").foregroundStyle(Color.lime)
             TextField(hint,text:binding).submitLabel(.search)
             if !binding.wrappedValue.isEmpty {
-                Button { binding.wrappedValue = "" } label: { Image(systemName:"xmark.circle.fill").frame(width:35,height:40) }
+                Button { binding.wrappedValue = "" } label: { Image(systemName:"xmark.circle.fill").frame(width:44,height:44) }
                     .accessibilityLabel("Clear")
             }
-        }.padding(.horizontal,14).frame(minHeight:54).background(Color.deck,in:.rect(cornerRadius:16))
+        }.padding(.horizontal,14).frame(minHeight:54).surfaceCard(radius:16)
     }
 
     @ViewBuilder var lines: some View {
+        field("Line or operator",$query)
         Button { showsAlertSettings = true } label: {
             Label("Saved-line alerts", systemImage: "bell").row()
         }.sheet(isPresented: $showsAlertSettings) {
             SavedLineAlertSettings(stops: feed.savedStops, lines: feed.savedLines)
                 .environmentObject(alerts)
         }
-        field("Line or operator",$query)
         Button { feed.selectLine(nil); feed.activeSheet = nil } label: {
             Label("Show all visible lines",systemImage:"square.stack.3d.up").primaryAction()
         }
@@ -130,7 +135,8 @@ struct Station: View {
         let matches = feed.activeLines.filter {
             query.isEmpty || ($0.displayName+" "+($0.operatorName ?? "")).localizedCaseInsensitiveContains(query)
         }
-        caption("\(matches.count) lines in this view · Adjust the map or modes to see more.")
+        Text("In this view").font(.headline)
+        caption("\(matches.count) lines · Adjust the map or modes to see more.")
         ForEach(matches) { line in
             HStack {
             Button { feed.selectLine(line); feed.activeSheet = nil } label: {
@@ -161,6 +167,17 @@ struct Station: View {
     }
 
     @ViewBuilder var nearby: some View {
+        HStack {
+            Label(useMapCenter ? "Near map center" : "Near your location",
+                  systemImage: useMapCenter ? "map" : "location.fill")
+                .font(.subheadline.bold()).foregroundStyle(Color.lime)
+            Spacer()
+            Button {
+                feed.showsNearbyStops = true
+                feed.activeSheet = nil
+            } label: { Text("Map").font(.subheadline.bold()).padding(.horizontal, 12).frame(minHeight: 44).surfaceCard(radius: 12) }
+            .accessibilityLabel("Show nearby stops on map")
+        }
         if !feed.savedStops.isEmpty {
             Text("Saved stops").font(.headline)
             ForEach(feed.savedStops) { stop in
@@ -176,10 +193,12 @@ struct Station: View {
             caption(stop.frequencyBoard ? "Estimated service intervals · local time" : "Mapped locations · departure times unavailable")
             sourceLink(stop)
         }
+        if !feed.nearbyStops.isEmpty { Text("Stops in this area").font(.headline) }
         ForEach(feed.nearbyStops) { stop in
             Button { feed.openStop(stop) } label: {
                 HStack {
-                    Image(systemName:"mappin.circle.fill").foregroundStyle(Color.lime).font(.title2)
+                    Image(systemName: stop.products.sorted { $0.rawValue < $1.rawValue }.first?.symbol ?? "mappin.circle.fill")
+                        .foregroundStyle(Color.lime).font(.title3).frame(width:44,height:44).background(Color.deckRaised,in:.rect(cornerRadius:12))
                     VStack(alignment:.leading,spacing:5) {
                         Text(stop.name).bold()
                         caption(stop.isAirport ? "Airport" : stop.products.map(\.title).sorted().joined(separator:" · "))
@@ -211,14 +230,28 @@ struct Station: View {
     @ViewBuilder var departures: some View {
         if let stop = feed.selectedStop {
             let saved = feed.savedStops.contains { $0.id == stop.id }
-            Button { feed.toggleSavedStop(stop) } label: {
-                Label(saved ? "Remove saved stop" : "Save stop", systemImage: saved ? "star.fill" : "star").row()
+            Button { feed.activeSheet = .nearby } label: {
+                Label("Nearby stops", systemImage: "chevron.left").foregroundStyle(Color.lime).frame(minHeight: 44)
             }
-            if stop.id.matchesVBBStationID || stop.id.hasPrefix("eu:") {
-                ShareLink(item: transitShareURL(kind: "stop", id: stop.id)) {
-                    Label("Share stop", systemImage: "square.and.arrow.up").row()
+            VStack(alignment: .leading, spacing: 8) {
+                Text(stop.name).font(.title2.bold()).tracking(-0.5)
+                caption(stop.products.map(\.title).sorted().joined(separator: " · "))
+                HStack {
+                    Button { feed.toggleSavedStop(stop) } label: {
+                        Label(saved ? "Saved" : "Save", systemImage: saved ? "star.fill" : "star").secondaryAction()
+                    }.accessibilityLabel(saved ? "Remove saved stop" : "Save stop")
+                    if stop.id.matchesVBBStationID || stop.id.hasPrefix("eu:") {
+                        ShareLink(item: transitShareURL(kind: "stop", id: stop.id)) {
+                            Label("Share", systemImage: "square.and.arrow.up").secondaryAction()
+                        }
+                    }
+                    Button {
+                        feed.focusCoordinate = stop.coordinate
+                        feed.activeSheet = nil
+                    } label: { Label("Map", systemImage: "map").secondaryAction() }
+                    .accessibilityLabel("Show station on map")
                 }
-            }
+            }.row()
             if stop.id.matchesVBBStationID {
                 VStack(alignment: .leading, spacing: 6) {
                     switch liftResult {
@@ -244,7 +277,6 @@ struct Station: View {
             Label { Text("Last updated at ") + Text(cached, style: .time) } icon: { Image(systemName: "wifi.slash") }
                 .font(.caption).foregroundStyle(.orange)
         }
-        Button { feed.activeSheet = .nearby } label: { Label("Nearby stops", systemImage:"chevron.left").foregroundStyle(Color.lime).frame(minHeight:40) }
         if let stop = feed.selectedStop, let lines = stop.mappedLines {
             if !lines.isEmpty {
                 Text(stop.frequencyBoard ? "Today's service · local time" : (stop.isAirport ? "Airport code" : "Mapped lines")).bold()
@@ -262,6 +294,7 @@ struct Station: View {
             sourceLink(stop)
         } else if feed.isLoadingDepartures { ProgressView() }
         else if feed.departures.isEmpty { Text("No departures in the next hour.") }
+        if feed.selectedStop?.mappedLines == nil, !feed.departures.isEmpty { Text("Upcoming departures").font(.headline) }
         ForEach(feed.selectedStop?.mappedLines == nil ? feed.departures : []) { d in
             let content = VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -277,8 +310,15 @@ struct Station: View {
                     Spacer()
                     VStack(alignment:.trailing) {
                         if let date = d.isCancelled ? (d.plannedWhen ?? d.when) : (d.when ?? d.plannedWhen) {
-                            Text(date,style:.time).monospacedDigit().strikethrough(d.isCancelled)
-                            if !d.isCancelled { Text(date,style:.relative).font(.caption).foregroundStyle(.secondary) }
+                            Text(date,style:.time).font(.headline.monospacedDigit()).strikethrough(d.isCancelled)
+                            if !d.isCancelled {
+                                TimelineView(.periodic(from: .now, by: 15)) { context in
+                                    let minutes = Int(ceil(date.timeIntervalSince(context.date) / 60))
+                                    Text(minutes < 0 ? "Departed" : minutes == 0 ? "Due" : "\(minutes) min")
+                                        .font(.caption.bold().monospacedDigit()).foregroundStyle(Color.lime)
+                                }
+                                if !d.isLive { caption("Scheduled") }
+                            }
                         }
                         if d.isCancelled {
                             Label("Cancelled", systemImage: "xmark.circle").font(.caption.bold()).foregroundStyle(.orange)
@@ -296,9 +336,9 @@ struct Station: View {
 }
 
 extension View {
-    func row() -> some View {
+    func row(selected: Bool = false) -> some View {
         multilineTextAlignment(.leading).padding(14).frame(maxWidth:.infinity,alignment:.leading)
-            .background(Color.deck,in:.rect(cornerRadius:18)).contentShape(Rectangle())
+            .surfaceCard(selected: selected).contentShape(Rectangle())
     }
 }
 

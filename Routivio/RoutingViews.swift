@@ -99,13 +99,19 @@ extension Station {
                 .accessibilityLabel("Destination")
                 .accessibilityValue(plan.selectedPlace?.name ?? "Choose destination")
             }
-        }.padding(.horizontal, 14).background(Color.deck, in: .rect(cornerRadius: 16))
+        }.padding(.horizontal, 14).surfaceCard(radius: 16)
     }
 
     @ViewBuilder func originSearch(returnTo: OriginSearchReturn) -> some View {
         Button { feed.activeSheet = returnTo.page } label: {
             Label("Back", systemImage: "chevron.left").foregroundStyle(Color.lime).frame(minHeight: 44)
         }
+        field("Search address or station", $plan.originSearchQuery)
+            .accessibilityIdentifier("originSearchField")
+            .onSubmit { reload() }
+            .onChange(of: plan.originSearchQuery) {
+                plan.searchPlaces(for: .origin, region: feed.visibleRegion)
+            }
         Button { chooseOrigin(.currentLocation, returnTo: returnTo) } label: {
             HStack(spacing: 12) {
                 Image(systemName: "location.fill").foregroundStyle(Color.lime)
@@ -117,7 +123,7 @@ extension Station {
                 if plan.journeyOrigin == .currentLocation {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.lime)
                 }
-            }.row()
+            }.row(selected: plan.journeyOrigin == .currentLocation)
         }
         if gps.journeyCoordinate == nil &&
             (gps.authorizationStatus == .denied || gps.authorizationStatus == .restricted) {
@@ -128,12 +134,6 @@ extension Station {
         Button { chooseOrigin(.mapCenter(Coordinate(feed.visibleRegion.center)), returnTo: returnTo) } label: {
             Label("Use map center", systemImage: "map").row()
         }
-        field("Search address or station", $plan.originSearchQuery)
-            .accessibilityIdentifier("originSearchField")
-            .onSubmit { reload() }
-            .onChange(of: plan.originSearchQuery) {
-                plan.searchPlaces(for: .origin, region: feed.visibleRegion)
-            }
         if plan.originSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
             if !plan.recentPlaces.isEmpty {
                 caption("Recent")
@@ -262,9 +262,15 @@ extension Station {
     @ViewBuilder private func placeRow(_ place: PlaceResult, target: RoutingViewModel.SearchTarget) -> some View {
         HStack {
             Button { acceptPlace(place, target: target) } label: {
-                VStack(alignment:.leading) {
-                    Text(place.name).bold()
-                    caption(place.subtitle)
+                HStack(spacing: 12) {
+                    Image(systemName: "mappin.and.ellipse").foregroundStyle(Color.lime)
+                        .frame(width: 38, height: 38).background(Color.deckRaised, in: .rect(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(place.name).bold()
+                        caption(place.subtitle)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(Color.muted)
                 }.row()
             }
             if target == .destination {
@@ -278,9 +284,20 @@ extension Station {
     }
     @ViewBuilder var suggestions: some View {
         journeyFields(returnTo: .routes)
-        Picker("Travel mode",selection:$plan.selectedMode) {
-            ForEach(TravelMode.allCases) { Text($0.title).tag($0) }
-        }.pickerStyle(.segmented).onChange(of:plan.selectedMode) { reload() }
+        HStack(spacing: 8) {
+            ForEach(TravelMode.allCases) { mode in
+                let selected = plan.selectedMode == mode
+                Button {
+                    if !selected { plan.selectedMode = mode; selectedSuggestionID = nil; reload() }
+                } label: {
+                    VStack(spacing: 5) {
+                        Image(systemName: mode.symbol).font(.headline)
+                        Text(mode.title).font(.caption.bold())
+                    }.foregroundStyle(selected ? Color.lime : Color.muted)
+                        .frame(maxWidth: .infinity, minHeight: 56).surfaceCard(selected: selected, radius: 14)
+                }.accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
         if plan.selectedMode == .transit,
            let origin = plan.journeyOrigin.coordinate(currentLocation: gps.journeyCoordinate),
            origin.inBerlin, plan.selectedPlace?.coordinate.inBerlin == true {
@@ -294,31 +311,70 @@ extension Station {
         else if let error = plan.routeError { Text(error).foregroundStyle(.orange) }
         else if plan.suggestions.isEmpty { Text("No routes found. Try a different mode.") }
         else {
+            let fastest = plan.suggestions.min { $0.duration < $1.duration }
+            let chosen = plan.suggestions.first { $0.id == selectedSuggestionID } ?? fastest
+            Text("Available routes").font(.headline)
             ForEach(plan.suggestions) { path in
-                Button {
-                    feed.followedVehicleID = nil
-                    plan.showOnMap(path)
-                    feed.activeSheet = nil
-                } label: {
-                    VStack(alignment:.leading,spacing:10) {
-                        HStack {
-                            Image(systemName:path.mode.symbol).foregroundStyle(Color.lime)
-                            Text(path.summary).font(.headline)
-                            Spacer()
-                            Image(systemName:"arrow.up.right")
+                let selected = chosen?.id == path.id
+                Button { selectedSuggestionID = path.id } label: {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .center) {
+                            Image(systemName: path.mode.symbol).foregroundStyle(Color.lime)
+                            Text(DurationFormatter.string(path.duration)).font(.title2.bold().monospacedDigit())
+                            Spacer(minLength: 0)
+                            if fastest?.id == path.id && plan.suggestions.count > 1 {
+                                Text("Fastest").font(.caption.bold()).foregroundStyle(Color.lime)
+                            }
+                            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(selected ? Color.lime : Color.muted)
                         }
                         if let start = path.departure, let end = path.arrival {
-                            Text(start.formatted(date:.omitted,time:.shortened)+" – "+end.formatted(date:.omitted,time:.shortened))
+                            Text(start.formatted(date: .omitted, time: .shortened) + " – " + end.formatted(date: .omitted, time: .shortened))
+                                .font(.subheadline.monospacedDigit())
                         }
-                        caption(path.lineNames.isEmpty ? path.title : path.lineNames.joined(separator:"  →  "))
-                    }.row()
-                }
+                        let lines = path.legs.compactMap(\.line)
+                        if !lines.isEmpty {
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 6) {
+                                    ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                                        if index > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Color.muted) }
+                                        Ticket(line: line)
+                                    }
+                                }
+                                Text(lines.map(\.displayName).joined(separator: " → "))
+                                    .font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+                            }
+                        } else { caption(path.title) }
+                        if path.mode == .transit {
+                            caption((path.transfers == 0 ? "Direct" : "\(path.transfers) transfer" + (path.transfers == 1 ? "" : "s"))
+                                    + (path.walkingDistance > 0 ? " · \(Int(path.walkingDistance)) m walking" : ""))
+                        } else if let distance = path.distance {
+                            caption(distance < 1000 ? "\(Int(distance)) m" : String(format: "%.1f km", distance / 1000))
+                        }
+                    }.row(selected: selected)
+                }.accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
     }
+
+    var selectedRouteSuggestion: RouteSuggestion? {
+        plan.suggestions.first { $0.id == selectedSuggestionID }
+            ?? plan.suggestions.min { $0.duration < $1.duration }
+    }
+
+    var showSelectedRoute: some View {
+        Button {
+            guard let path = selectedRouteSuggestion else { return }
+            feed.followedVehicleID = nil
+            plan.showOnMap(path)
+            feed.activeSheet = nil
+        } label: { Label("Show selected route", systemImage: "map.fill").primaryAction() }
+        .disabled(selectedRouteSuggestion == nil || plan.isLoadingRoutes || plan.routeError != nil)
+    }
+
     @ViewBuilder var itinerary: some View {
         if let path = plan.activeRoute {
-            Text(path.summary).font(.headline)
+            Text(path.summary).font(.title2.bold()).tracking(-0.5)
             journeyFields(returnTo: .routeDetails)
             Button {
                 feed.followedVehicleID = nil
@@ -334,7 +390,7 @@ extension Station {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 if let ride = path.nextRide(at: context.date), let departure = ride.departure {
                     VStack(alignment: .leading, spacing: 8) {
-                        Label("Next to catch", systemImage: "tram.fill").font(.headline)
+                        Label("Next to catch", systemImage: "tram.fill").font(.headline).foregroundStyle(Color.lime)
                         Text(ride.title)
                         Text("Board at " + ride.originName)
                         Text(departure, style: .relative).font(.caption.monospacedDigit())
@@ -349,14 +405,19 @@ extension Station {
                                 feed.activeSheet = nil
                             }.buttonStyle(.bordered)
                         }
-                    }.row()
+                    }.row(selected: true)
                 }
             }
-            routeVehiclesList
+            Text("Journey").font(.headline)
             ForEach(path.legs) { leg in
                 VStack(alignment:.leading,spacing:9) {
                     HStack {
                         if let line = leg.line { Ticket(line:line) }
+                        else {
+                            Image(systemName: leg.kind == .walking ? "figure.walk" : "car.fill")
+                                .frame(width: 38, height: 38).foregroundStyle(Color.lime)
+                                .background(Color.deckRaised, in: .rect(cornerRadius: 10))
+                        }
                         Text(leg.title).font(.headline)
                     }
                     Text(leg.originName + " → " + leg.destinationName)
@@ -372,6 +433,7 @@ extension Station {
                     }
                 }.row()
             }
+            routeVehiclesList
         }
     }
 
