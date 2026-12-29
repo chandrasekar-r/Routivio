@@ -49,14 +49,70 @@ struct Keycap: ButtonStyle {
 }
 
 extension View {
+    /// Frosted dark glass for map chrome. Liquid Glass on iOS 26, a material
+    /// with a night tint on iOS 17-18, and the opaque panel with Reduce Transparency.
     func panel(_ radius: CGFloat = 24) -> some View {
-        background(Color.night.opacity(0.96), in: .rect(cornerRadius: radius))
-            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(0.13)).allowsHitTesting(false) }
-            .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
+        modifier(FrostedPanel(radius: radius))
     }
     func primaryAction() -> some View {
         font(.headline).frame(maxWidth: .infinity, minHeight: 50).foregroundStyle(Color.night)
             .background(Color.lime, in: .rect(cornerRadius: 16))
+    }
+}
+
+struct FrostedPanel: ViewModifier {
+    let radius: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var solid
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return glass(content, shape)
+            .overlay { shape.strokeBorder(.white.opacity(solid ? 0.13 : 0.16)).allowsHitTesting(false) }
+    }
+
+    @ViewBuilder
+    private func glass(_ content: Content, _ shape: RoundedRectangle) -> some View {
+        if solid {
+            content.background {
+                shape.fill(Color.night.opacity(0.96)).shadow(color: .black.opacity(0.22), radius: 12, y: 5)
+            }
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26, *) {
+                content.glassEffect(.regular.tint(Color.night.opacity(0.45)), in: shape)
+            } else {
+                frosted(content, shape)
+            }
+            #else
+            frosted(content, shape)
+            #endif
+        }
+    }
+
+    private func frosted(_ content: Content, _ shape: RoundedRectangle) -> some View {
+        content.background {
+            ZStack {
+                shape.fill(.ultraThinMaterial)
+                shape.fill(Color.night.opacity(0.55))
+            }
+            .compositingGroup()
+            .shadow(color: .black.opacity(0.22), radius: 12, y: 5)
+        }
+    }
+}
+
+/// Sheet background: the map stays visible, blurred, behind the night tint.
+struct SheetGlass: View {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    var body: some View {
+        if solid {
+            Color.night
+        } else {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial)
+                Color.night.opacity(0.68)
+            }
+        }
     }
 }
 

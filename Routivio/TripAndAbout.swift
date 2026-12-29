@@ -13,6 +13,9 @@ extension Station {
             }
             Text(live?.direction ?? details?.direction ?? "").font(.title.bold()).tracking(-0.8)
             if let name = line.operatorName { caption(name) }
+            if let bus = live, let composition = CarComposition.of(bus) {
+                CompositionStrip(composition: composition, color: Color(line.paint))
+            }
             let board = feed.departures.first { $0.tripID == feed.selectedVehicleID }
             let tripNotices = (details?.service.notices ?? []) + (live?.service.notices ?? []) + (board?.service.notices ?? [])
             ServiceNotes(info: ServiceInformation(occupancy: details?.service.occupancy ?? live?.service.occupancy ?? board?.service.occupancy,
@@ -26,13 +29,26 @@ extension Station {
                     HStack {
                         Text("Next · " + stop.name)
                         Spacer()
-                        if let date = stop.effectiveDate { Text(date,style:.time).bold() }
+                        if let date = stop.effectiveDate {
+                            VStack(alignment: .trailing) {
+                                Text(date,style:.time).bold()
+                                if date > .now { Text(date,style:.relative).font(.caption).foregroundStyle(.secondary) }
+                            }.monospacedDigit()
+                        }
                     }.row()
                 }
+                let following = feed.followedVehicleID == bus.id
                 Button {
-                    feed.startFollowing(bus, exit: nil)
-                    feed.activeSheet = nil
-                } label: { Label("Follow vehicle",systemImage:"location.north.fill").primaryAction() }
+                    if following {
+                        feed.followedVehicleID = nil
+                    } else {
+                        feed.startFollowing(bus, exit: nil)
+                        feed.activeSheet = nil
+                    }
+                } label: {
+                    Label(following ? "Following · tap to stop" : "Follow vehicle",
+                          systemImage: following ? "location.slash.fill" : "location.north.fill").primaryAction()
+                }.accessibilityValue(following ? "On" : "Off")
                 if let details, let next = details.stopovers.firstIndex(where: { $0.stopID == bus.nextStop?.stopID }) {
                     let exits = Array(details.stopovers.dropFirst(next).filter { !$0.isCancelled }.enumerated())
                     if !exits.isEmpty {
@@ -100,5 +116,30 @@ extension Station {
         Link("VBB data via transport.rest",destination:URL(string:"https://v6.vbb.transport.rest/")!).row()
         Link("Weather by Open-Meteo",destination:URL(string:"https://open-meteo.com/")!).row()
         Link("Inspired by Mini Germany 3D",destination:URL(string:"https://minigermany3d.com/")!).row()
+    }
+}
+
+/// Car layout of a train: one block per car or articulated section, lead car first.
+struct CompositionStrip: View {
+    let composition: CarComposition
+    let color: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: composition.articulated ? 1.5 : 4) {
+                ForEach(0..<composition.cars, id: \.self) { index in
+                    let lead = index == 0, tail = index == composition.cars - 1
+                    UnevenRoundedRectangle(topLeadingRadius: lead ? 7 : 2, bottomLeadingRadius: lead ? 7 : 2,
+                                           bottomTrailingRadius: tail ? 7 : 2, topTrailingRadius: tail ? 7 : 2,
+                                           style: .continuous)
+                        .fill(color)
+                        .frame(maxWidth: 36).frame(height: 13)
+                }
+            }
+            Text(composition.caption).font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(composition.caption)
     }
 }

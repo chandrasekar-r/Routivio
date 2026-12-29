@@ -40,6 +40,8 @@ sources=(Routivio/{Models,APIModels,RoutingModels,TransitService,EuropeTransit,D
 for test in RadarFailover BusMotion PlaceSearchChecks Compartments DepartureInformation SavedTransitChecks; do
   xcrun swiftc "${sources[@]}" "Tests/$test.swift" -o "$out/$test" && "$out/$test" || break
 done
+xcrun swiftc "${sources[@]}" Routivio/MapPolish.swift Tests/MapPolishChecks.swift \
+  -o "$out/MapPolishChecks" && "$out/MapPolishChecks"
 xcrun swiftc "${sources[@]}" Routivio/RoutingViewModel.swift Tests/JourneyOriginChecks.swift \
   -o "$out/JourneyOriginChecks" && "$out/JourneyOriginChecks"
 ```
@@ -49,6 +51,8 @@ xcrun swiftc "${sources[@]}" Routivio/RoutingViewModel.swift Tests/JourneyOrigin
 - **PlaceSearchChecks** covers case- and accent-insensitive matching, bundled city ranking and deduplication, cache TTL and LRU eviction, viewport-biased cache keys, result merging and stable place IDs.
 - **JourneyOriginChecks** injects an offline route provider to verify GPS defaults, explicit origin and map-center choices, separate search drafts, all three travel modes, missing GPS, equal endpoints, clearing a journey, and late responses after origin changes.
 - **Compartments** checks car counts per mode, that trailing cars stay on a curved route at even spacing, clamp at the route start, and fall back to a straight line behind the heading without a route.
+
+- **MapPolishChecks** checks that line isolation frames only the selected line's vehicles and loaded geometry (with a minimum frame and no move when nothing is live), that train diagrams match RollingStock (S-Bahn 8, U1–U4 8, U5–U9 6, MetroTram 7 sections, other trams 5, regional 5, none for bus or ferry, “Estimated” outside Berlin), and that station tags list distinct non-cancelled lines by mode, capped at 8.
 
 - **DepartureInformation** checks cancellations, platform changes, notices and both Berlin occupancy formats. Optional JSON file arguments replay saved departure responses.
 
@@ -89,3 +93,13 @@ set `ROUTIVIO_APP_ENTITLEMENTS = Routivio/Routivio.entitlements` in
 request the APNs development environment. The default configuration also
 builds on Personal Teams and includes the widget App Group. Configure the
 [alerts Worker](web/README.md#saved-line-push-alerts-beta) to enable delivery.
+
+### Map polish (frosted glass, line isolation, cinematic camera)
+
+Run Debug with `-BerlinPreview` on an iOS 17 or 18 simulator and again on an iOS 26 simulator.
+
+1. **Frosted chrome.** The header, weather, map menu button, zoom buttons and dock should show the map blurred through a dark tint. Sheets (Nearby, Lines, a stop, a trip) should show the blurred map behind them. On iOS 26 the chrome uses Liquid Glass. Turn on Settings → Accessibility → Display & Text Size → Reduce Transparency and confirm every panel and sheet becomes the opaque night colour.
+2. **Line isolation.** Open **Lines** and pick a U-Bahn line. The camera should glide to frame every live vehicle of that line together with its loaded route, the base map should dim, other lines' vehicles and paths should disappear, and the selected line's paths should glow in its colour (U-Bahn tunnel sections keep the cyan dotted style). Tap the line chip to clear it: the dimming and glow should go away and plain paths return. Pick a line with no live vehicle in view and confirm the camera does not move.
+3. **Station fly-to and tags.** Tap a stop marker. The camera should glide and tilt to the stop (heading kept) and, once departures load, a frosted tag with that stop's line codes in line colours should float above the marker. Close the sheet and confirm the tag disappears. Open a different stop and confirm the old stop's lines never appear on the new stop. With Reduce Motion on, the camera should jump instead of gliding.
+4. **Train sheet.** Tap a moving S-Bahn: the sheet should show 8 small car blocks and "Typical 8-car formation · S-Bahn BR 481/483/484", the next stop with its time and a countdown, and **Follow vehicle**. Check U2 (8 cars), U8 (6), M4 (7 sections, joined), tram 12 (5 sections) and a bus (no diagram). Start Follow, reopen the vehicle sheet and confirm the button reads **Following · tap to stop** and stops Follow. With `-ViennaPreview`, a metro should show "Estimated 6-car train · Generic metro (default)".
+5. Repeat 2–3 in **Satellite** and **Flat** map styles; in Flat the fly-to must stay at pitch 0.

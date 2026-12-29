@@ -43,6 +43,73 @@ private final class Pin: MKPointAnnotation {
     var boardingPoint = false
 }
 
+/// Floating line tags above a selected station, built from its real departures.
+private final class StationTag: MKPointAnnotation {
+    var lines: [TransitLine] = []
+}
+
+private final class StationTagView: MKAnnotationView {
+    private let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+    private let rows = UIStackView()
+
+    override init(annotation: (any MKAnnotation)?, reuseIdentifier: String?) {
+        super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
+        canShowCallout = false
+        isEnabled = false
+        displayPriority = .required
+        zPriority = .max
+        collisionMode = .rectangle
+        blur.layer.cornerRadius = 12
+        blur.layer.cornerCurve = .continuous
+        blur.clipsToBounds = true
+        blur.layer.borderWidth = 1
+        blur.layer.borderColor = UIColor.white.withAlphaComponent(0.16).cgColor
+        rows.axis = .vertical
+        rows.spacing = 4
+        rows.alignment = .center
+        addSubview(blur)
+        blur.contentView.addSubview(rows)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    func show(_ lines: [TransitLine]) {
+        rows.arrangedSubviews.forEach { $0.removeFromSuperview() }
+        for start in stride(from: 0, to: lines.count, by: 4) {
+            let row = UIStackView(arrangedSubviews: lines[start..<min(lines.count, start + 4)].map(Self.pill))
+            row.axis = .horizontal
+            row.spacing = 4
+            rows.addArrangedSubview(row)
+        }
+        let size = rows.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
+        rows.frame = CGRect(x: 6, y: 6, width: size.width, height: size.height)
+        blur.frame = CGRect(x: 0, y: 0, width: size.width + 12, height: size.height + 12)
+        frame.size = blur.frame.size
+        // Float above the station marker's pin head.
+        centerOffset = CGPoint(x: 0, y: -(blur.frame.height / 2 + 52))
+        accessibilityLabel = "Lines " + lines.map(\.displayName).joined(separator: ", ")
+    }
+
+    private static func pill(_ line: TransitLine) -> UIView {
+        let label = UILabel()
+        label.text = line.displayName
+        label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .heavy)
+        label.textColor = .white
+        label.textAlignment = .center
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        line.paint.getRed(&r, green: &g, blue: &b, alpha: &a)
+        // Same darkening as the SwiftUI Ticket so white text stays legible.
+        label.backgroundColor = UIColor(red: r * 0.72, green: g * 0.72, blue: b * 0.72, alpha: 1)
+        label.layer.cornerRadius = 7
+        label.layer.cornerCurve = .continuous
+        label.clipsToBounds = true
+        let width = max(30, (line.displayName as NSString).size(withAttributes: [.font: label.font!]).width + 12)
+        label.widthAnchor.constraint(equalToConstant: ceil(width)).isActive = true
+        label.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        return label
+    }
+}
+
 @MainActor
 final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     static let browsingMargins = UIEdgeInsets(top:80,left:14,bottom:212,right:14)
@@ -102,6 +169,11 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     var previous: [Vehicle] = []
     var fittingUntil = 0.0
     var lineStyles: [ObjectIdentifier:(UIColor,CGFloat,Bool)] = [:]
+    /// Line isolation: the selected line's paths glow above a dimmed base map.
+    private var isolatedLine: String?
+    private var dimOverlay: MKPolygon?
+    private var stationTag: StationTag?
+    private var stationTagKey: String?
 
     init(_ feed: AppViewModel) { self.feed = feed }
     func mount(_ map: MKMapView) {
@@ -282,18 +354,34 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
             if let route { endpointPins.append(pin("Start", route.origin, nil)) }
         }
 
+        syncStationTag(on: map)
+        if isolatedLine != feed.selectedLineID {
+            isolatedLine = feed.selectedLineID
+            // Restyle every path: glowing for the isolated line, plain otherwise.
+            for id in currentPaths.keys { removeStrokes(.vehicle(id)) }
+            currentPaths = [:]
+            setDimmed(isolatedLine != nil, on: map)
+        }
         let paths = Dictionary(feed.movementPaths.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for (id, path) in currentPaths where paths[id] != path { removeStrokes(.vehicle(id)) }
         for (id, path) in paths where currentPaths[id] != path {
             let paint = motors[id]?.badge.layer.borderColor.map { UIColor(cgColor: $0) } ?? .systemBlue
-            strokeRail(path.coordinates, product: path.product, color: paint.withAlphaComponent(0.45), width: 2,
-                       group: .vehicle(id))
+            if isolatedLine != nil {
+                strokeGlow(path.coordinates, color: paint, width: 4, group: .vehicle(id))
+                strokeRail(path.coordinates, product: path.product, color: paint, width: 4, group: .vehicle(id))
+            } else {
+                strokeRail(path.coordinates, product: path.product, color: paint.withAlphaComponent(0.45), width: 2,
+                           group: .vehicle(id))
+            }
         }
         currentPaths = paths
         if trip != feed.selectedTrip {
             removeStrokes(.trip)
             trip = feed.selectedTrip
-            if let trip { strokeRail(trip.path, product: trip.line.product, color: trip.line.paint, width: 5, group: .trip) }
+            if let trip {
+                strokeGlow(trip.path, color: trip.line.paint, width: 5, group: .trip)
+                strokeRail(trip.path, product: trip.line.product, color: trip.line.paint, width: 5, group: .trip)
+            }
         }
         if currentRoute != route {
             removeStrokes(.route)
@@ -335,7 +423,44 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         map?.addAnnotation(p)
         return p
     }
+    private func syncStationTag(on map: MKMapView) {
+        let stop = feed.activeSheet == nil ? nil : feed.selectedStop
+        let lines = stop.flatMap { feed.departuresStopID == $0.id ? StationLines.lines(feed.departures) : nil } ?? []
+        let key = stop.map { $0.id + "|" + lines.map(\.id).joined(separator: ",") }
+        guard key != stationTagKey else { return }
+        stationTagKey = key
+        if let old = stationTag { map.removeAnnotation(old) }
+        stationTag = nil
+        guard let stop, !lines.isEmpty else { return }
+        let tag = StationTag()
+        tag.lines = lines
+        tag.coordinate = stop.coordinate.clCoordinate
+        stationTag = tag
+        map.addAnnotation(tag)
+    }
+
+    private func setDimmed(_ dimmed: Bool, on map: MKMapView) {
+        if let dim = dimOverlay { map.removeOverlay(dim) }
+        dimOverlay = nil
+        guard dimmed else { return }
+        let world = MKMapRect.world
+        let corners = [MKMapPoint(x: world.minX, y: world.minY), MKMapPoint(x: world.maxX, y: world.minY),
+                       MKMapPoint(x: world.maxX, y: world.maxY), MKMapPoint(x: world.minX, y: world.maxY)]
+        let dim = MKPolygon(points: corners, count: corners.count)
+        dimOverlay = dim
+        // Lowest overlay of its level: every route stroke stays above the dimmed city.
+        map.insertOverlay(dim, at: 0, level: .aboveLabels)
+    }
+
     func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
+        if let tag = annotation as? StationTag {
+            let reuse = "StationLineTags"
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: reuse) as? StationTagView
+                ?? StationTagView(annotation: tag, reuseIdentifier: reuse)
+            view.annotation = tag
+            view.show(tag.lines)
+            return view
+        }
         guard let pin = annotation as? Pin, let stop = pin.stop else { return nil }
         let reuse = "NearbyTransitStop"
         let marker = mapView.dequeueReusableAnnotationView(withIdentifier: reuse) as? MKMarkerAnnotationView
@@ -383,6 +508,16 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         }
     }
 
+    /// Neon halo under a line: two wide translucent strokes in the line colour.
+    private func strokeGlow(_ geometry: [Coordinate], color: UIColor, width: CGFloat, group: OverlayGroup) {
+        let points = Street(geometry).nodes
+        guard points.count > 1 else { return }
+        for (extra, alpha) in [(CGFloat(12), CGFloat(0.12)), (CGFloat(6), CGFloat(0.26))] {
+            addStroke(MKPolyline(points: points, count: points.count), color.withAlphaComponent(alpha),
+                      width + extra, false, group: group)
+        }
+    }
+
     private func addStroke(_ line: MKPolyline, _ color: UIColor, _ width: CGFloat, _ dotted: Bool, group: OverlayGroup) {
         lineStyles[ObjectIdentifier(line)] = (color,width,dotted)
         overlayGroups[group, default: []].append(line)
@@ -395,6 +530,11 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     }
 
     func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
+        if let dim = dimOverlay, overlay === dim {
+            let renderer = MKPolygonRenderer(polygon: dim)
+            renderer.fillColor = UIColor.black.withAlphaComponent(0.45)
+            return renderer
+        }
         guard let line = overlay as? MKPolyline, let spec = lineStyles[ObjectIdentifier(line)] else {
             return MKOverlayRenderer(overlay:overlay)
         }

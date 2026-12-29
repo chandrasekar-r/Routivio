@@ -19,6 +19,8 @@ for test in RadarFailover BusMotion PlaceSearchChecks Compartments DepartureInfo
 done
 xcrun swiftc "${sources[@]}" Routivio/RoutingViewModel.swift Tests/JourneyOriginChecks.swift \
   -o "$out/JourneyOriginChecks"
+xcrun swiftc "${sources[@]}" Routivio/MapPolish.swift Tests/MapPolishChecks.swift -o "$out/MapPolishChecks"
+"$out/MapPolishChecks"
 "$out/JourneyOriginChecks"
 
 xcodebuild -project Routivio.xcodeproj -scheme Routivio \

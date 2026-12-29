@@ -28,6 +28,7 @@
 		F20000000000000000000001 /* RadarBlood.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* RadarBlood.swift */; };
 		F20000000000000000000002 /* VehicleScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* VehicleScene.swift */; };
 		F20000000000000000000003 /* RailLevel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* RailLevel.swift */; };
+		F20000000000000000000005 /* MapPolish.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000005 /* MapPolish.swift */; };
 		F50000000000000000000001 /* RoutivioRadar in Frameworks */ = {isa = PBXBuildFile; productRef = F40000000000000000000001 /* RoutivioRadar */; };
 		F50000000000000000000002 /* RoutivioVehicles in Frameworks */ = {isa = PBXBuildFile; productRef = F40000000000000000000002 /* RoutivioVehicles */; };
 		B40000000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000001 /* Assets.xcassets */; };
@@ -99,6 +100,7 @@
 		F10000000000000000000001 /* RadarBlood.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadarBlood.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* VehicleScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleScene.swift; sourceTree = "<group>"; };
 		F10000000000000000000003 /* RailLevel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RailLevel.swift; sourceTree = "<group>"; };
+		F10000000000000000000005 /* MapPolish.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapPolish.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -164,6 +166,7 @@
 				F10000000000000000000001 /* RadarBlood.swift */,
 				F10000000000000000000002 /* VehicleScene.swift */,
 				F10000000000000000000003 /* RailLevel.swift */,
+				F10000000000000000000005 /* MapPolish.swift */,
 			);
 			path = Routivio;
 			sourceTree = "<group>";
@@ -278,6 +281,7 @@
 				F20000000000000000000001 /* RadarBlood.swift in Sources */,
 				F20000000000000000000002 /* VehicleScene.swift in Sources */,
 				F20000000000000000000003 /* RailLevel.swift in Sources */,
+				F20000000000000000000005 /* MapPolish.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
