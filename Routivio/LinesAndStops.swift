@@ -69,6 +69,7 @@ struct Station: View {
             }
         }.foregroundStyle(.white)
         .task(id:page) {
+            if DesignSmoke.screen != nil { return }
             switch page {
             case .search:
                 plan.beginPlaceSearch(.destination, region: feed.visibleRegion)
@@ -86,6 +87,7 @@ struct Station: View {
     }
 
     func reload() {
+        if DesignSmoke.screen != nil { return }
         switch page {
         case .nearby: Task { await feed.loadNearby(at:nearbyOrigin) }
         case .stop(let id): Task { await feed.loadDepartures(stopID:id) }

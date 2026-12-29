@@ -354,6 +354,7 @@ final class AppViewModel: ObservableObject {
     var europeanMap: Bool { radarViewport.map { $0.intersectsServiceArea && !$0.center.inBerlin } ?? false }
 
     func updateViewport(_ area: RadarViewport) {
+        if DesignSmoke.screen != nil { return }
         guard viewport != area else { return }
         let initial = viewport == nil
         if routeArea != nil {
@@ -762,3 +763,50 @@ private extension CLLocationCoordinate2D {
             .distance(from: CLLocation(latitude: other.latitude, longitude: other.longitude))
     }
 }
+
+
+#if DEBUG
+extension AppViewModel {
+    // Deterministic UI smoke fixtures; never active in a release build.
+    func seedDesignSmoke(_ screen: String) {
+        let start = Coordinate(latitude: 52.5219, longitude: 13.4132)
+        let end = Coordinate(latitude: 52.5096, longitude: 13.3760)
+        let now = Date()
+        let line = TransitLine(id: "smoke-u2", name: "U2", product: .subway, operatorName: "BVG", colorHex: "DA421E")
+        let stop = NearbyStop(id: "smoke-stop", name: "Alexanderplatz", coordinate: start, distance: 180, products: [.subway])
+        let next = Stopover(id: "smoke-next", stopID: stop.id, name: stop.name, coordinate: start,
+                            arrival: now.addingTimeInterval(240), plannedArrival: nil,
+                            departure: now.addingTimeInterval(300), plannedDeparture: nil,
+                            arrivalDelay: 0, departureDelay: 0, platform: "2")
+        let vehicle = Vehicle(id: "smoke-trip", line: line, direction: "Potsdamer Platz", coordinate: start,
+                              nextStopovers: [next], movementPath: [start, end])
+        mapCity = "Berlin"
+        feedState = .live
+        lastUpdated = now
+        weather = Weather(temperature: 7, apparentTemperature: 5, weatherCode: 3, windSpeed: 5, isDay: true, observedAt: now)
+        vehicles = screen == "empty" ? [] : Array(0..<8).map { index in
+            index == 0 ? vehicle : Vehicle(id: "smoke-trip-\(index)", line: line, direction: vehicle.direction,
+                                           coordinate: start, nextStopovers: [next], movementPath: [start, end])
+        }
+        nearbyStops = [stop]
+        gpsStops = [stop]
+        departures = [Departure(id: "smoke-departure", tripID: vehicle.id, line: line, direction: vehicle.direction,
+                                when: next.departure, plannedWhen: next.departure, delay: 0, platform: "2")]
+        departuresStopID = stop.id
+        selectedTrip = TripDetails(id: vehicle.id, line: line, direction: vehicle.direction,
+                                   stopovers: [next], path: [start, end], currentLocation: start)
+        switch screen {
+        case "search": activeSheet = .search
+        case "origin": activeSheet = .originSearch(returnTo: .search)
+        case "routes": activeSheet = .routes
+        case "details": activeSheet = .routeDetails
+        case "nearby": activeSheet = .nearby
+        case "departures": selectedStopID = stop.id; activeSheet = .stop(stop.id)
+        case "lines": activeSheet = .lines
+        case "trip": selectedVehicleID = vehicle.id; activeSheet = .vehicle(vehicle.id)
+        case "follow": selectedVehicleID = vehicle.id; followedVehicleID = vehicle.id
+        default: break
+        }
+    }
+}
+#endif

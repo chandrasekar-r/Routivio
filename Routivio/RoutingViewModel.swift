@@ -317,3 +317,29 @@ extension RoutingViewModel: @preconcurrency MKLocalSearchCompleterDelegate {
         searchSuggestions = []
     }
 }
+
+
+#if DEBUG
+extension RoutingViewModel {
+    func seedDesignSmoke(_ screen: String) {
+        guard screen == "routes" || screen == "details" else { return }
+        let start = Coordinate(latitude: 52.5219, longitude: 13.4132)
+        let end = Coordinate(latitude: 52.5096, longitude: 13.3760)
+        let destination = PlaceResult(id: "smoke-destination", name: "Potsdamer Platz", subtitle: "Berlin", coordinate: end)
+        let now = Date()
+        let line = TransitLine(id: "smoke-u2", name: "U2", product: .subway, operatorName: "BVG", colorHex: "DA421E")
+        let leg = RouteLeg(id: "smoke-leg", kind: .transit, title: "U2 to Potsdamer Platz", originName: "Alexanderplatz",
+                           destinationName: destination.name, line: line, departure: now.addingTimeInterval(300),
+                           arrival: now.addingTimeInterval(900), distance: 2500, coordinates: [start, end], instructions: [],
+                           stopoverCount: 4, delay: 0, tripID: "smoke-trip")
+        let route = RouteSuggestion(id: "smoke-route", mode: .transit, title: "U2", origin: start, destination: end,
+                                    departure: leg.departure, arrival: leg.arrival, duration: 600, distance: 2500,
+                                    walkingDistance: 180, transfers: 0, legs: [leg], coordinates: [start, end])
+        selectedPlace = destination
+        searchQuery = destination.name
+        journeyOrigin = .mapCenter(start)
+        suggestions = [route]
+        if screen == "details" { activeRoute = route }
+    }
+}
+#endif

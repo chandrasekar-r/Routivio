@@ -21,3 +21,12 @@ Run `zsh Scripts/check_journey_origin.zsh` on macOS, then follow [BUILD_ON_MAC.m
 - [ ] On a small iPhone and with larger Dynamic Type: verify sheets scroll, no controls clip and VoiceOver labels announce selected rows.
 
 No device or simulator run is implied by this checklist.
+
+## Automated visual smoke checks
+
+The branch workflow builds and launches the app with real map data first. Then
+`ROUTIVIO_DESIGN_SCREENS=1` runs the 11 design screens plus trip tracker using
+deterministic DEBUG-only fixtures. Each screenshot must contain key screen
+labels (Vision OCR); the map check requires the full “8 vehicles” label.
+Screenshots are uploaded even when a check fails. These are rendering checks,
+not a substitute for actual touch interactions or device acceptance testing.

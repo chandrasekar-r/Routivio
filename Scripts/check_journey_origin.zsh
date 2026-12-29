@@ -42,4 +42,7 @@ if [[ "${ROUTIVIO_SIMULATOR_SMOKE:-0}" == 1 ]]; then
   mkdir -p "$(dirname "$screenshot")"
   xcrun simctl io "$device" screenshot "$screenshot"
   print "PASS: Simulator app installed, launched and remained running."
+  if [[ "${ROUTIVIO_DESIGN_SCREENS:-0}" == 1 ]]; then
+    zsh Scripts/check_design_screens.zsh "$device" "$bundle" "${ROUTIVIO_DESIGN_SCREEN_DIR:-$ROOT/Build/design-screens}"
+  fi
 fi

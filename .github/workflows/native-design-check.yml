@@ -17,6 +17,8 @@ jobs:
       - name: Offline regressions, arm64 simulator build and launch
         env:
           ROUTIVIO_SIMULATOR_SMOKE: '1'
+          ROUTIVIO_DESIGN_SCREENS: '1'
+          ROUTIVIO_DESIGN_SCREEN_DIR: ${{ runner.temp }}/design-screens
           ROUTIVIO_SMOKE_SCREENSHOT: ${{ runner.temp }}/native-design-smoke.png
         run: zsh Scripts/check_journey_origin.zsh
       - name: Upload simulator screenshot
@@ -24,9 +26,12 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: native-design-smoke
-          path: ${{ runner.temp }}/native-design-smoke.png
+          path: |
+            ${{ runner.temp }}/native-design-smoke.png
+            ${{ runner.temp }}/design-screens/*.png
           if-no-files-found: ignore
       - name: Compile physical-device target (unsigned)
+        if: always()
         run: |
           xcodebuild -project Routivio.xcodeproj -scheme Routivio \
             -configuration Debug -destination 'generic/platform=iOS' \

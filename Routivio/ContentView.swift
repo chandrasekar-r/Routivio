@@ -120,6 +120,13 @@ struct Atlas: View {
                 feed.mapAppearance = .flat
             }
             #endif
+            #if DEBUG
+            if let screen = DesignSmoke.screen {
+                feed.seedDesignSmoke(screen)
+                plan.seedDesignSmoke(screen)
+                modes = screen == "modes"
+            }
+            #endif
             surfaceReady = true
         }
         #if DEBUG
@@ -154,6 +161,7 @@ struct Atlas: View {
         }
         #endif
         .onChange(of: phase, initial: true) {
+            if DesignSmoke.screen != nil { return }
             if phase == .active {
                 if firstFix { feed.isFollowingUser = true }
                 feed.start(location: gps)
@@ -208,11 +216,13 @@ struct Atlas: View {
             lens.frame(rect)
         }
         .onChange(of: feed.selectedStopID) {
+            if DesignSmoke.screen != nil { return }
             guard let stop = feed.selectedStop, stop.coordinate.validTransitPoint else { return }
             releaseCamera()
             lens.fly(stop.coordinate.clCoordinate)
         }
         .onChange(of: plan.activeRoute) {
+            if DesignSmoke.screen != nil { return }
             feed.filterToRoute(plan.activeRoute)
             if let path = plan.activeRoute { releaseCamera(); lens.fit(path) }
         }
@@ -231,6 +241,18 @@ struct Atlas: View {
         feed.isFollowingUser = false
     }
 
+    private var radarStatus: some View {
+        HStack(spacing: 4) {
+            Circle().fill(feed.feedState == .live ? Color.lime : .orange).frame(width: 6, height: 6)
+            Text(feed.radarLabel)
+        }
+    }
+
+    private var vehicleCount: some View {
+        Text("\(feed.displayedVehicles.count) vehicles")
+            .bold()
+    }
+
     private var header: some View {
         HStack(spacing: 8) {
             Button { Task { await feed.refreshAll() } } label: {
@@ -239,12 +261,23 @@ struct Atlas: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(feed.mapCity).font(.headline.weight(.black)).tracking(-0.5)
                             .lineLimit(1).minimumScaleFactor(0.75).truncationMode(.tail)
-                        HStack(spacing: 4) {
-                            Circle().fill(feed.feedState == .live ? Color.lime : .orange).frame(width: 6,height: 6)
-                            Text(feed.radarLabel)
-                            Text("· \(feed.displayedVehicles.count) vehicles").bold()
-                            if !feed.europeanMap, let time = feed.lastUpdated { Text(time, style: .time).foregroundStyle(.secondary) }
-                        }.font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.8)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 4) {
+                                radarStatus
+                                vehicleCount
+                                if !feed.europeanMap, let time = feed.lastUpdated {
+                                    Text(time, style: .time).foregroundStyle(.secondary)
+                                }
+                            }.fixedSize(horizontal: true, vertical: false)
+                            HStack(spacing: 4) {
+                                radarStatus
+                                vehicleCount
+                            }.fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .leading, spacing: 2) {
+                                radarStatus
+                                vehicleCount.fixedSize(horizontal: true, vertical: false)
+                            }
+                        }.font(.caption2.monospacedDigit())
                     }
                 }.padding(.horizontal,14).frame(minHeight: 60).panel(20)
             }.accessibilityHint("Refresh live positions")
@@ -453,5 +486,18 @@ struct Atlas: View {
                 Text(name).font(.caption.bold())
             }.frame(maxWidth: .infinity, minHeight: 52).contentShape(Rectangle())
         }
+    }
+}
+
+
+enum DesignSmoke {
+    static var screen: String? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if let index = args.firstIndex(of: "-DesignSmoke"), args.indices.contains(index + 1) {
+            return args[index + 1]
+        }
+        #endif
+        return nil
     }
 }
