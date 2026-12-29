@@ -4,12 +4,14 @@ import MapKit
 @MainActor
 final class Lens: ObservableObject {
     weak var map: MKMapView?
+    var zoomWhileFollowing: ((Double) -> Bool)?
     func go(_ point: CLLocationCoordinate2D, range: Double = 1250) {
         map?.setCamera(MKMapCamera(lookingAtCenter: point, fromDistance: range,
                                    pitch: map?.isPitchEnabled == false ? 0 : 48, heading: 0),
                        animated: !UIAccessibility.isReduceMotionEnabled)
     }
     func zoom(_ factor: Double) {
+        if zoomWhileFollowing?(factor) == true { return }
         guard let map else { return }
         let camera = map.camera.copy() as! MKMapCamera
         camera.centerCoordinateDistance = min(150000, max(120, camera.centerCoordinateDistance * factor))

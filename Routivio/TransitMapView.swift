@@ -21,6 +21,10 @@ struct CitySurface: UIViewRepresentable {
         map.isRotateEnabled = true
         map.setCamera(MKMapCamera(lookingAtCenter:start ?? .linkedBerlinView,fromDistance:start == nil ? 4200 : LocationManager.initialRange,pitch:48,heading:0),animated:false)
         lens.map = map
+        let director = context.coordinator
+        lens.zoomWhileFollowing = { [weak director] factor in
+            director?.zoomFollowing(by: factor) ?? false
+        }
         context.coordinator.mount(map)
         return map
     }
@@ -56,6 +60,7 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     private var streetBlend = 0.0
     private var streetBaseRange = 560.0
     private var appliedStreetRange: Double?
+    private var followZoomTarget: Double?
     #if DEBUG
     private var didStartFollowPreview = false
     private var previewOfferedAt: Double?
@@ -182,6 +187,7 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
             setFollowMargins(focus != nil, on:map)
             streetBlend = 0
             appliedStreetRange = nil
+            followZoomTarget = nil
             if let id = focus, let motor = motors[id] {
                 fittingUntil = now
                 let camera = MKMapCamera(lookingAtCenter:motor.location.coordinate,fromDistance:followRange,
@@ -258,6 +264,17 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         if ProcessInfo.processInfo.arguments.contains("-FollowClosePreview") { return 240 }
         #endif
         return 560
+    }
+
+    func zoomFollowing(by factor: Double) -> Bool {
+        guard focus != nil, let map else { return false }
+        queueFollowZoom((followZoomTarget ?? map.camera.centerCoordinateDistance) * factor)
+        return true
+    }
+
+    private func queueFollowZoom(_ distance: Double) {
+        followZoomTarget = min(150_000, max(120, distance))
+        wake()
     }
 
     private func pin(_ title:String,_ coordinate:Coordinate,_ stop:NearbyStop?, boardingPoint: Bool = false) {
@@ -429,11 +446,11 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         let elapsed = time-start
         if elapsed >= 36 { return false }
         let phase = elapsed >= 19 ? 2 : elapsed >= 7 ? 1 : 0
-        if phase != previewZoomPhase, let camera = map.camera.copy() as? MKMapCamera {
+        if phase != previewZoomPhase {
             previewZoomPhase = phase
-            camera.centerCoordinateDistance = phase == 1 ? 150 : 650
-            map.setCamera(camera, animated: !reduced)
-            NSLog("FollowCheckZoom %@ target %.0f", phase == 1 ? "in" : "out", camera.centerCoordinateDistance)
+            let range = phase == 1 ? 150.0 : 650.0
+            queueFollowZoom(range)
+            NSLog("FollowCheckZoom %@ target %.0f", phase == 1 ? "in" : "out", range)
         }
         if previewLastFrame > 0 { previewIntervals.append((time-previewLastFrame)*1000) }
         if let previous = previewPoint { previewDistance += previous.distance(to: motor.location) }
@@ -524,6 +541,7 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                 #endif
             }
             let camera = map.camera.copy() as! MKMapCamera
+            let priorRange = camera.centerCoordinateDistance
             let pose = FollowPose(position:subject.location, heading:subject.heading,
                                   bearing:camera.heading * .pi/180, elapsed:dt,
                                   bounds:map.bounds, reduced:reduced)
@@ -544,6 +562,16 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                 appliedStreetRange = streetBlend == 0 ? nil : camera.centerCoordinateDistance
                 camera.pitch = map.isPitchEnabled ? 59 + 15 * streetBlend : 0
             }
+            if let range = followZoomTarget {
+                let next = rtv_camera_step(camera.centerCoordinateDistance, range, dt, reduced)
+                let finished = abs(range - next) < 0.5
+                camera.centerCoordinateDistance = finished ? range : next
+                if streetBlend > 0 {
+                    appliedStreetRange = camera.centerCoordinateDistance
+                    streetBaseRange = camera.centerCoordinateDistance / (1 - 0.46 * streetBlend)
+                }
+                if finished { followZoomTarget = nil }
+            }
             if streetBlend > 0 {
                 let ahead = 17 * streetBlend * MKMapPointsPerMeterAtLatitude(target.coordinate.latitude)
                 let bearing = camera.heading * .pi / 180 + pose.turn
@@ -553,7 +581,8 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                 followAnchor = pose.anchor
             }
             let center = MKMapPoint(camera.centerCoordinate)
-            if prior != streetBlend || pose.turn != 0 || hypot(center.x-target.x,center.y-target.y) > 0.1 {
+            if prior != streetBlend || camera.centerCoordinateDistance != priorRange ||
+                pose.turn != 0 || hypot(center.x-target.x,center.y-target.y) > 0.1 {
                 camera.centerCoordinate = target.coordinate
                 camera.heading += pose.turn*180 / .pi
                 map.setCamera(camera,animated:false)
