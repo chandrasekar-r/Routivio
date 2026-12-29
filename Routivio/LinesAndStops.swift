@@ -16,7 +16,9 @@ struct Station: View {
         let center = feed.visibleRegion.center
         return abs(gps.latitude-center.latitude) > 0.025 || abs(gps.longitude-center.longitude) > 0.04
     }
-    var origin: CLLocationCoordinate2D { useMapCenter ? feed.visibleRegion.center : (gps.coordinate ?? feed.visibleRegion.center) }
+    // Nearby browsing still uses the viewport when the rider has panned away.
+    // Journey routing instead uses plan.journeyOrigin, which defaults to GPS.
+    var nearbyOrigin: CLLocationCoordinate2D { useMapCenter ? feed.visibleRegion.center : (gps.coordinate ?? feed.visibleRegion.center) }
 
     private var title: String {
         switch page {
@@ -25,6 +27,7 @@ struct Station: View {
         case .stop: feed.selectedStop?.name ?? "Departures"
         case .vehicle: "Trip tracker"
         case .search: "Where to?"
+        case .originSearch: "Starting point"
         case .routes: "Choose a route"
         case .routeDetails: plan.selectedPlace?.name ?? "Directions"
         case .about: "Routivio"
@@ -52,6 +55,7 @@ struct Station: View {
                     case .vehicle: trip
                     case .about: about
                     case .search: search
+                    case .originSearch(let returnTo): originSearch(returnTo: returnTo)
                     case .routes: suggestions
                     case .routeDetails: itinerary
                     }
@@ -61,19 +65,29 @@ struct Station: View {
         }.foregroundStyle(.white)
         .task(id:page) {
             switch page {
+            case .search:
+                plan.beginPlaceSearch(.destination, region: feed.visibleRegion)
+            case .originSearch:
+                plan.beginPlaceSearch(.origin, region: feed.visibleRegion)
             case .nearby,.stop,.routes: reload()
             default: break
             }
+        }
+        .onChange(of: gps.journeyCoordinate != nil) {
+            // Retry once a first GPS fix arrives (or permission is revoked),
+            // not on every movement update, and never for a manual origin.
+            if page == .routes, plan.journeyOrigin == .currentLocation { reload() }
         }
     }
 
     func reload() {
         switch page {
-        case .nearby: Task { await feed.loadNearby(at:origin) }
+        case .nearby: Task { await feed.loadNearby(at:nearbyOrigin) }
         case .stop(let id): Task { await feed.loadDepartures(stopID:id) }
         case .vehicle(let id): feed.loadTrip(id:id)
-        case .search: plan.searchPlaces(region:feed.visibleRegion,immediate:true)
-        case .routes: plan.loadRoutes(origin:origin)
+        case .search: plan.searchPlaces(for:.destination, region:feed.visibleRegion,immediate:true)
+        case .originSearch: plan.searchPlaces(for:.origin, region:feed.visibleRegion,immediate:true)
+        case .routes: plan.loadRoutes(currentLocation:gps.journeyCoordinate)
         default: Task { await feed.refreshAll() }
         }
     }

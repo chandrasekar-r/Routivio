@@ -1,4 +1,6 @@
 import SwiftUI
+import MapKit
+import CoreLocation
 
 extension Station {
     func showArea(_ point: Coordinate) {
@@ -27,30 +29,153 @@ extension Station {
     }
 
     @ViewBuilder var search: some View {
-        field("Address, station or landmark",$plan.searchQuery)
-            .onSubmit { reload() }
-            .onChange(of:plan.searchQuery) { plan.searchPlaces(region:feed.visibleRegion) }
-        if trimmedSearch.count < 2 {
+        journeyFields(returnTo: .search, editingDestination: true)
+        if plan.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
             searchHome
         } else {
-            searchFeedback
-            if !plan.searchSuggestions.isEmpty {
-                caption("Suggestions")
-                ForEach(plan.searchSuggestions) { suggestion in
-                    suggestionRow(suggestion)
+            placeSearchResults(for: .destination)
+        }
+    }
+
+    private var originSubtitle: String? {
+        if plan.journeyOrigin == .currentLocation, gps.journeyCoordinate == nil {
+            return "GPS unavailable"
+        }
+        return plan.journeyOrigin.subtitle
+    }
+
+    /// Keep both journey endpoints visible on destination search, alternatives
+    /// and itinerary screens. The origin editor never changes the map viewport.
+    private func journeyFields(returnTo: OriginSearchReturn, editingDestination: Bool = false) -> some View {
+        VStack(spacing: 0) {
+            Button { feed.activeSheet = .originSearch(returnTo: returnTo) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: plan.journeyOrigin == .currentLocation ? "location.fill" : "circle")
+                        .foregroundStyle(Color.lime).frame(width: 22)
+                    VStack(alignment: .leading, spacing: 3) {
+                        caption("From")
+                        Text(plan.journeyOrigin.title).font(.headline)
+                        if let subtitle = originSubtitle { caption(subtitle) }
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                }.padding(.vertical, 12).frame(minHeight: 54)
+            }
+            .accessibilityLabel("Starting point")
+            .accessibilityValue(plan.journeyOrigin.title + (originSubtitle.map { ", " + $0 } ?? ""))
+            .accessibilityHint("Search for a different starting point")
+            Divider().padding(.leading, 34)
+            if editingDestination {
+                HStack(spacing: 12) {
+                    Image(systemName: "mappin.circle.fill").foregroundStyle(Color.lime).frame(width: 22)
+                    VStack(alignment: .leading, spacing: 3) {
+                        caption("To")
+                        TextField("Search destination", text: $plan.searchQuery)
+                            .accessibilityLabel("Destination")
+                            .submitLabel(.search)
+                            .onSubmit { reload() }
+                            .onChange(of: plan.searchQuery) {
+                                plan.searchPlaces(for: .destination, region: feed.visibleRegion)
+                            }
+                    }
+                    if !plan.searchQuery.isEmpty {
+                        Button { plan.searchQuery = "" } label: {
+                            Image(systemName: "xmark.circle.fill").frame(width: 44, height: 44)
+                        }.accessibilityLabel("Clear destination")
+                    }
+                }.padding(.vertical, 8).frame(minHeight: 54)
+            } else {
+                Button { feed.activeSheet = .search } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "mappin.circle.fill").foregroundStyle(Color.lime).frame(width: 22)
+                        VStack(alignment: .leading, spacing: 3) {
+                            caption("To")
+                            Text(plan.selectedPlace?.name ?? "Choose destination").font(.headline)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }.padding(.vertical, 12).frame(minHeight: 54)
+                }
+                .accessibilityLabel("Destination")
+                .accessibilityValue(plan.selectedPlace?.name ?? "Choose destination")
+            }
+        }.padding(.horizontal, 14).background(Color.deck, in: .rect(cornerRadius: 16))
+    }
+
+    @ViewBuilder func originSearch(returnTo: OriginSearchReturn) -> some View {
+        Button { feed.activeSheet = returnTo.page } label: {
+            Label("Back", systemImage: "chevron.left").foregroundStyle(Color.lime).frame(minHeight: 44)
+        }
+        Button { chooseOrigin(.currentLocation, returnTo: returnTo) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "location.fill").foregroundStyle(Color.lime)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Current location").bold()
+                    caption(gps.journeyCoordinate == nil ? "GPS unavailable — enable location" : "GPS")
+                }
+                Spacer()
+                if plan.journeyOrigin == .currentLocation {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.lime)
+                }
+            }.row()
+        }
+        if gps.journeyCoordinate == nil &&
+            (gps.authorizationStatus == .denied || gps.authorizationStatus == .restricted) {
+            Button { gps.openSettings() } label: {
+                Label("Open location settings", systemImage: "gear").foregroundStyle(Color.lime).frame(minHeight: 44)
+            }
+        }
+        Button { chooseOrigin(.mapCenter(Coordinate(feed.visibleRegion.center)), returnTo: returnTo) } label: {
+            Label("Use map center", systemImage: "map").row()
+        }
+        field("Search address or station", $plan.originSearchQuery)
+            .accessibilityIdentifier("originSearchField")
+            .onSubmit { reload() }
+            .onChange(of: plan.originSearchQuery) {
+                plan.searchPlaces(for: .origin, region: feed.visibleRegion)
+            }
+        if plan.originSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).count < 2 {
+            if !plan.recentPlaces.isEmpty {
+                caption("Recent")
+                ForEach(plan.recentPlaces) { place in
+                    placeRow(place, target: .origin)
                 }
             }
-            if !visibleSearchResults.isEmpty {
-                if !plan.searchSuggestions.isEmpty { caption("Places") }
-                ForEach(visibleSearchResults) { place in
-                    placeRow(place)
-                }
+        } else {
+            placeSearchResults(for: .origin)
+        }
+    }
+
+    private func chooseOrigin(_ origin: JourneyOrigin, returnTo: OriginSearchReturn) {
+        let changed = plan.selectOrigin(origin)
+        if origin == .currentLocation, gps.journeyCoordinate == nil { gps.start() }
+        feed.activeSheet = changed && returnTo == .routeDetails ? .routes : returnTo.page
+    }
+
+    @ViewBuilder private func placeSearchResults(for target: RoutingViewModel.SearchTarget) -> some View {
+        searchFeedback
+        if !plan.searchSuggestions.isEmpty {
+            caption("Suggestions")
+            ForEach(plan.searchSuggestions) { suggestion in
+                suggestionRow(suggestion, target: target)
+            }
+        }
+        if !visibleSearchResults.isEmpty {
+            if !plan.searchSuggestions.isEmpty { caption("Places") }
+            ForEach(visibleSearchResults) { place in
+                placeRow(place, target: target)
             }
         }
     }
 
-    private var trimmedSearch: String {
-        plan.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func acceptPlace(_ place: PlaceResult, target: RoutingViewModel.SearchTarget) {
+        guard feed.activeSheet == page else { return }
+        if target == .origin, case .originSearch(let returnTo) = page {
+            chooseOrigin(.place(place), returnTo: returnTo)
+        } else if target == .destination, page == .search {
+            plan.selectPlace(place)
+            feed.activeSheet = .routes
+        }
     }
 
     /// MapKit can suggest the same name that the full search returns; keep the
@@ -78,7 +203,7 @@ extension Station {
             caption("Recent")
             ForEach(plan.recentPlaces) { place in
                 HStack {
-                    Button { plan.selectPlace(place); feed.activeSheet = .routes } label: {
+                    Button { acceptPlace(place, target: .destination) } label: {
                         VStack(alignment:.leading) {
                             Text(place.name).bold()
                             caption(place.subtitle)
@@ -100,13 +225,12 @@ extension Station {
         }
     }
 
-    @ViewBuilder private func suggestionRow(_ suggestion: PlaceSuggestion) -> some View {
+    @ViewBuilder private func suggestionRow(_ suggestion: PlaceSuggestion, target: RoutingViewModel.SearchTarget) -> some View {
         HStack {
             Button {
                 Task {
                     if let place = await plan.resolveSuggestion(suggestion) {
-                        plan.selectPlace(place)
-                        feed.activeSheet = .routes
+                        acceptPlace(place, target: target)
                     }
                 }
             } label: {
@@ -121,43 +245,45 @@ extension Station {
                     else { Image(systemName:"chevron.right").font(.caption) }
                 }.row()
             }
-            Button {
-                Task {
-                    if let place = await plan.resolveSuggestion(suggestion) {
-                        showArea(place.coordinate)
+            if target == .destination {
+                Button {
+                    Task {
+                        if let place = await plan.resolveSuggestion(suggestion), feed.activeSheet == page {
+                            showArea(place.coordinate)
+                        }
                     }
-                }
-            } label: {
-                Image(systemName:"map.fill").frame(width:44,height:44).foregroundStyle(Color.lime)
-            }.accessibilityLabel("Show \(suggestion.title) on map")
+                } label: {
+                    Image(systemName:"map.fill").frame(width:44,height:44).foregroundStyle(Color.lime)
+                }.accessibilityLabel("Show \(suggestion.title) on map")
+            }
         }
     }
 
-    @ViewBuilder private func placeRow(_ place: PlaceResult) -> some View {
+    @ViewBuilder private func placeRow(_ place: PlaceResult, target: RoutingViewModel.SearchTarget) -> some View {
         HStack {
-            Button { plan.selectPlace(place); feed.activeSheet = .routes } label: {
+            Button { acceptPlace(place, target: target) } label: {
                 VStack(alignment:.leading) {
                     Text(place.name).bold()
                     caption(place.subtitle)
                 }.row()
             }
-            Button {
-                showArea(place.coordinate)
-            } label: {
-                Image(systemName:"map.fill").frame(width:44,height:44).foregroundStyle(Color.lime)
-            }.accessibilityLabel("Show \(place.name) on map")
+            if target == .destination {
+                Button {
+                    showArea(place.coordinate)
+                } label: {
+                    Image(systemName:"map.fill").frame(width:44,height:44).foregroundStyle(Color.lime)
+                }.accessibilityLabel("Show \(place.name) on map")
+            }
         }
     }
     @ViewBuilder var suggestions: some View {
-        Button { feed.activeSheet = .search } label: {
-            Label(plan.selectedPlace?.name ?? "Change destination",systemImage:"chevron.left")
-                .foregroundStyle(Color.lime).frame(minHeight:40)
-        }
-        caption(useMapCenter ? "From map center" : "From your location")
+        journeyFields(returnTo: .routes)
         Picker("Travel mode",selection:$plan.selectedMode) {
             ForEach(TravelMode.allCases) { Text($0.title).tag($0) }
         }.pickerStyle(.segmented).onChange(of:plan.selectedMode) { reload() }
-        if plan.selectedMode == .transit, Coordinate(origin).inBerlin, plan.selectedPlace?.coordinate.inBerlin == true {
+        if plan.selectedMode == .transit,
+           let origin = plan.journeyOrigin.coordinate(currentLocation: gps.journeyCoordinate),
+           origin.inBerlin, plan.selectedPlace?.coordinate.inBerlin == true {
             Toggle("Step-free · avoid reported lift outages", isOn: $plan.avoidsLiftOutages)
                 .onChange(of: plan.avoidsLiftOutages) { reload() }
             if plan.avoidsLiftOutages {
@@ -193,6 +319,7 @@ extension Station {
     @ViewBuilder var itinerary: some View {
         if let path = plan.activeRoute {
             Text(path.summary).font(.headline)
+            journeyFields(returnTo: .routeDetails)
             Button {
                 feed.followedVehicleID = nil
                 feed.isFollowingUser = false
