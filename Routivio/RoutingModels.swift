@@ -81,6 +81,8 @@ struct RouteLeg: Identifiable, Hashable {
     let stopoverCount: Int
     let delay: Int?
     var tripID: String?
+    var stops: [NearbyStop] = []
+    var boardingStopID: String?
 
     var duration: TimeInterval? {
         guard let departure, let arrival else { return nil }
@@ -102,6 +104,24 @@ struct RouteSuggestion: Identifiable, Hashable {
     let transfers: Int
     let legs: [RouteLeg]
     let coordinates: [Coordinate]
+
+    var mapStops: [NearbyStop] {
+        var seen = Set<String>()
+        return legs.filter { $0.kind == .transit }.flatMap(\.stops).filter { seen.insert($0.id).inserted }
+    }
+
+    func incomingRide(at time: Date, vehicles: [Vehicle]) -> (leg: RouteLeg, vehicle: Vehicle?, boarding: Date)? {
+        for leg in legs where leg.kind == .transit {
+            let vehicle = leg.tripID.flatMap { id in
+                vehicles.first { $0.id == id || $0.id == "bvg:" + id || id == "bvg:" + $0.id }
+            }
+            let update = leg.boardingStopID.flatMap { stopID in
+                vehicle?.nextStopovers.first { $0.stopID == stopID && !$0.isCancelled }?.departure
+            }
+            if let boarding = update ?? leg.departure, boarding >= time { return (leg, vehicle, boarding) }
+        }
+        return nil
+    }
 
     func nextRide(at time: Date) -> RouteLeg? {
         legs.first { $0.kind == .transit && ($0.departure ?? .distantPast) >= time }
@@ -219,6 +239,15 @@ struct JourneyLegDTO: Decodable {
         } else {
             title = "Continue to \(destinationName)"
         }
+        var stops: [NearbyStop] = []
+        if !isWalking, let product = transitLine?.product {
+            if let stop = origin.mapStop(product: product) { stops.append(stop) }
+            stops += (stopovers ?? []).compactMap { dto in
+                guard let stop = dto.model(), !stop.isCancelled, let point = stop.coordinate else { return nil }
+                return NearbyStop(id: stop.stopID, name: stop.name, coordinate: point, distance: nil, products: [product])
+            }
+            if let stop = destination.mapStop(product: product) { stops.append(stop) }
+        }
         return RouteLeg(
             id: "leg-\(index)-\(departure ?? UUID().uuidString)",
             kind: isWalking ? .walking : .transit,
@@ -233,7 +262,9 @@ struct JourneyLegDTO: Decodable {
             instructions: [],
             stopoverCount: stopovers?.count ?? 0,
             delay: departureDelay,
-            tripID: tripId
+            tripID: tripId,
+            stops: stops,
+            boardingStopID: isWalking ? nil : origin.id
         )
     }
 }
@@ -247,6 +278,11 @@ struct JourneyPointDTO: Decodable {
     let longitude: Double?
 
     var displayName: String { name ?? address ?? "Unnamed location" }
+
+    func mapStop(product: TransitProduct) -> NearbyStop? {
+        guard let id, !id.isEmpty, let coordinate else { return nil }
+        return NearbyStop(id: id, name: displayName, coordinate: coordinate, distance: nil, products: [product])
+    }
 
     var coordinate: Coordinate? {
         if let location { return location.coordinate() }

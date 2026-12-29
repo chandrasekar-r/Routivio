@@ -183,7 +183,13 @@ private struct Leg: Decodable {
                         originName:from.name, destinationName:to.name, line:walk ? nil : service,
                         departure:startTime, arrival:endTime, distance:distance, coordinates:path, instructions:[],
                         stopoverCount:intermediateStops?.count ?? 0, delay:realTime == true ? delay(startTime,scheduledStartTime) : nil,
-                        tripID:tripId.map { "eu:" + $0 })
+                        tripID:tripId.map { "eu:" + $0 },
+                        stops:walk ? [] : ([from] + (intermediateStops ?? []) + [to]).compactMap { place in
+                            guard place.cancelled != true, let id = place.stopId, !id.isEmpty else { return nil }
+                            return NearbyStop(id: "eu:" + id, name: place.name, coordinate: place.coordinate,
+                                              distance: nil, products: [service.product])
+                        },
+                        boardingStopID:walk ? nil : from.stopId.map { "eu:" + $0 })
     }
 }
 

@@ -47,6 +47,8 @@ final class Motor: UIControl {
     let carCount: Int
     let product: TransitProduct
     let colors: VehicleColors
+    private let legacyLivery: Livery
+    private var builtLegacyBody = false
     private let lineLabel: String
     private let accessibilityTitle: String
     private var railSample: (point: MKMapPoint, heading: Double)?
@@ -96,6 +98,7 @@ final class Motor: UIControl {
         road = Street(route)
         stamp = now
         product = bus.line.product
+        legacyLivery = Livery.of(product, berlin: bus.coordinate.inBerlin)
         lineLabel = bus.line.displayName
         accessibilityTitle = bus.line.displayName + ", " + bus.direction
         if product == .ferry {
@@ -119,22 +122,7 @@ final class Motor: UIControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         accessibilityLabel = accessibilityTitle
-        let product = self.product
         if road.nodes.count > 1 { track = road }
-        body3D.position = CGPoint(x:22,y:24)
-        layer.addSublayer(body3D)
-        if let stock {
-            // True proportions: model units are metres times `pointsPerMetre`, with
-            // the reference width of the old model (12 pt) kept for a 2.4 m body.
-            let livery = Livery.of(product, berlin: bus.coordinate.inBerlin)
-            buildStock(stock, livery: livery, line: bus.line.paint)
-        } else {
-            let length: CGFloat = product == .bus ? 31 : product == .ferry ? 29 : 40
-            let width: CGFloat = product == .ferry ? 17 : 12
-            let paint: UIColor = product == .ferry ? .systemTeal : UIColor(red:1,green:0.76,blue:0.03,alpha:1)
-            buildCar(into: body3D, length: length, width: width, height: 12, paint: paint,
-                     windows: product == .bus ? 5 : 7, line: bus.line.paint, lead: true)
-        }
         badge.text = bus.line.displayName
         badge.layer.zPosition = 1000
         badge.font = .systemFont(ofSize:11,weight:.heavy)
@@ -149,6 +137,25 @@ final class Motor: UIControl {
         badge.frame = CGRect(x:22-w/2,y:-19,width:w,height:19)
         addSubview(badge)
     }
+    private func prepareLegacyBody() {
+        guard !builtLegacyBody else { return }
+        builtLegacyBody = true
+        let line = badge.layer.borderColor.map { UIColor(cgColor: $0) } ?? .white
+        body3D.position = CGPoint(x:22,y:24)
+        layer.addSublayer(body3D)
+        if let stock {
+            // True proportions: model units are metres times `pointsPerMetre`, with
+            // the reference width of the old model (12 pt) kept for a 2.4 m body.
+            buildStock(stock, livery: legacyLivery, line: line)
+        } else {
+            let length: CGFloat = product == .bus ? 31 : product == .ferry ? 29 : 40
+            let width: CGFloat = product == .ferry ? 17 : 12
+            let paint: UIColor = product == .ferry ? .systemTeal : UIColor(red:1,green:0.76,blue:0.03,alpha:1)
+            buildCar(into: body3D, length: length, width: width, height: 12, paint: paint,
+                     windows: product == .bus ? 5 : 7, line: line, lead: true)
+        }
+    }
+
     required init?(coder: NSCoder) { nil }
 
 
@@ -522,6 +529,7 @@ final class Motor: UIControl {
         // No route, bearing or movement yet: show only the compact line badge.
         let unknown = stock != nil && !headingKnown
         let hideBody = unknown || usesMetal || !showsSurfaceBody
+        if !hideBody { prepareLegacyBody() }
         if body3D.isHidden != hideBody { body3D.isHidden = hideBody }
         if unknown {
             for car in trailers where !car.isHidden { car.isHidden = true }

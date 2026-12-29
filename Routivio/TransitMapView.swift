@@ -19,7 +19,7 @@ struct CitySurface: UIViewRepresentable {
         map.showsScale = true
         map.layoutMargins = Director.browsingMargins
         map.isRotateEnabled = true
-        map.setCamera(MKMapCamera(lookingAtCenter:start ?? .linkedBerlinView,fromDistance:start == nil ? 4200 : LocationManager.initialRange,pitch:48,heading:0),animated:false)
+        map.setCamera(MKMapCamera(lookingAtCenter:start ?? .linkedBerlinView,fromDistance:start == nil ? 4200 : LocationManager.initialRange,pitch:feed.mapAppearance == .flat ? 0 : 48,heading:0),animated:false)
         lens.map = map
         let director = context.coordinator
         lens.zoomWhileFollowing = { [weak director] factor in
@@ -76,6 +76,7 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     private var previewPeakTurn = 0.0
     private var previewMetalFrames = 0
     private let runsZoomSweep = ProcessInfo.processInfo.arguments.contains("-FollowZoomSweep")
+    private let checksFlatFollow = LocationManager.previewCity && ProcessInfo.processInfo.arguments.contains("-FollowFlatCheck")
     #endif
     var clock: CADisplayLink?
     var motors: [String:Motor] = [:]
@@ -86,7 +87,11 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     var focus: String?
     var style: MapAppearance?
     var currentRoute: RouteSuggestion?
-    var currentPaths: [VehiclePath] = []
+    private var currentPaths: [String: VehiclePath] = [:]
+    private enum OverlayGroup: Hashable { case vehicle(String), trip, route }
+    private var overlayGroups: [OverlayGroup: [MKPolyline]] = [:]
+    private var stopPins: [NearbyStop: [Pin]] = [:]
+    private var endpointPins: [Pin] = []
     var trip: TripDetails?
     var stops: [NearbyStop] = []
     var destination: PlaceResult?
@@ -135,10 +140,19 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
 
     func sync(plan:RoutingViewModel, reduced:Bool, reduceVehicles:Bool) {
         guard let map else { return }
+        #if DEBUG
+        let syncStart = CACurrentMediaTime()
+        defer {
+            let time = (CACurrentMediaTime() - syncStart) * 1000
+            if runsZoomSweep && time >= 12 { NSLog("FollowCheckSync %.2fms vehicles %d", time, motors.count) }
+        }
+        #endif
         self.reduced = reduced
         self.reduceVehicles = reduceVehicles
-        if style != feed.mapAppearance {
-            style = feed.mapAppearance
+        let following = feed.followedVehicleID != nil
+        let appearance = following && feed.mapAppearance == .flat ? .realistic : feed.mapAppearance
+        if style != appearance {
+            style = appearance
             map.isPitchEnabled = style != .flat
             if style == .satellite {
                 map.preferredConfiguration = MKHybridMapConfiguration(elevationStyle:.realistic)
@@ -148,15 +162,17 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                 map.preferredConfiguration = config
             }
             let pitch: CGFloat = style == .flat ? 0 : 48
-            if abs(map.camera.pitch - pitch) > 0.5, let cam = map.camera.copy() as? MKMapCamera {
+            if !following, abs(map.camera.pitch - pitch) > 0.5, let cam = map.camera.copy() as? MKMapCamera {
                 cam.pitch = pitch
                 map.setCamera(cam,animated:false)
             }
         }
         let now = CACurrentMediaTime()
         let visible = feed.displayedVehicles
-        if visible != previous || labelPriority != feed.selectedVehicleID {
-            labelPriority = feed.selectedVehicleID
+        let incoming = plan.activeRoute?.incomingRide(at: .now, vehicles: visible)?.vehicle?.id
+        let priority = feed.selectedVehicleID ?? incoming
+        if visible != previous || labelPriority != priority {
+            labelPriority = priority
             previous = visible
             let ids = Set(visible.map(\.id))
             drawOrder = ids.sorted()
@@ -193,6 +209,22 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                 let camera = MKMapCamera(lookingAtCenter:motor.location.coordinate,fromDistance:followRange,
                                          pitch:map.isPitchEnabled ? 59 : 0,heading:motor.heading*180 / .pi)
                 map.setCamera(camera,animated:false)
+                #if DEBUG
+                if checksFlatFollow {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak map] in
+                        guard let self, let map, self.focus == id else { return }
+                        NSLog("FollowFlatCheck inside style %@ pitch %.0f range %.0f",
+                              self.style?.rawValue ?? "unset", map.camera.pitch, map.camera.centerCoordinateDistance)
+                        self.feed.followedVehicleID = nil
+                    }
+                }
+                #endif
+            } else {
+                #if DEBUG
+                if checksFlatFollow {
+                    NSLog("FollowFlatCheck after style %@ pitch %.0f", style?.rawValue ?? "unset", map.camera.pitch)
+                }
+                #endif
             }
         }
         #if DEBUG
@@ -207,6 +239,9 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
             let routed = candidates.first { $0.movementPath.count > 2 &&
                 (!runsZoomSweep || motors[$0.id]?.drive != nil) }
             if let candidate = routed ?? (readiness || !runsZoomSweep ? candidates.first : nil) {
+                if checksFlatFollow {
+                    NSLog("FollowFlatCheck before style %@ pitch %.0f", style?.rawValue ?? "unset", map.camera.pitch)
+                }
                 didStartFollowPreview = true
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
@@ -223,36 +258,49 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                 if self?.feed.followedVehicleID == id { self?.feed.followedVehicleID = nil }
             }
         }
-        let nearby = feed.showsNearbyStops ? feed.mapNearbyStops : []
-        if nearby != stops || destination != plan.selectedPlace || currentRoute != plan.activeRoute {
-            stops = nearby
-            destination = plan.selectedPlace
-            map.removeAnnotations(map.annotations.compactMap { $0 as? Pin })
-            for item in nearby {
-                if let points = item.boardingPoints, points.count > 1 {
-                    for point in points { pin(item.name, point, item, boardingPoint: true) }
+        let route = plan.activeRoute
+        let nextStops = route?.mapStops ?? (feed.showsNearbyStops ? feed.mapNearbyStops : [])
+        if nextStops != stops {
+            stops = nextStops
+            let wanted = Set(nextStops)
+            for stop in stopPins.keys.filter({ !wanted.contains($0) }) {
+                if let pins = stopPins.removeValue(forKey: stop) { map.removeAnnotations(pins) }
+            }
+            for stop in nextStops where stopPins[stop] == nil {
+                if route == nil, let points = stop.boardingPoints, points.count > 1 {
+                    stopPins[stop] = points.map { pin(stop.name, $0, stop, boardingPoint: true) }
                 } else {
-                    pin(item.name, item.coordinate, item)
+                    stopPins[stop] = [pin(stop.name, stop.coordinate, stop)]
                 }
             }
-            if let place = destination { pin(place.name,place.coordinate,nil) }
-            if let route = plan.activeRoute { pin("Start",route.origin,nil) }
         }
-        let paths = feed.movementPaths
-        if paths != currentPaths || trip != feed.selectedTrip || currentRoute != plan.activeRoute {
+        if destination != plan.selectedPlace || currentRoute != route {
+            destination = plan.selectedPlace
+            map.removeAnnotations(endpointPins)
+            endpointPins = []
+            if let place = destination { endpointPins.append(pin(place.name, place.coordinate, nil)) }
+            if let route { endpointPins.append(pin("Start", route.origin, nil)) }
+        }
+
+        let paths = Dictionary(feed.movementPaths.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for (id, path) in currentPaths where paths[id] != path { removeStrokes(.vehicle(id)) }
+        for (id, path) in paths where currentPaths[id] != path {
+            let paint = motors[id]?.badge.layer.borderColor.map { UIColor(cgColor: $0) } ?? .systemBlue
+            strokeRail(path.coordinates, product: path.product, color: paint.withAlphaComponent(0.45), width: 2,
+                       group: .vehicle(id))
+        }
+        currentPaths = paths
+        if trip != feed.selectedTrip {
+            removeStrokes(.trip)
             trip = feed.selectedTrip
-            currentPaths = paths
-            currentRoute = plan.activeRoute
-            map.removeOverlays(map.overlays)
-            lineStyles.removeAll()
-            for p in paths {
-                let paint = motors[p.id]?.badge.layer.borderColor.map { UIColor(cgColor:$0) } ?? .systemBlue
-                strokeRail(p.coordinates, product: p.product, color: paint.withAlphaComponent(0.45), width: 2)
-            }
-            if let trip { strokeRail(trip.path, product: trip.line.product, color: trip.line.paint, width: 5) }
-            if let route = currentRoute {
-                stroke(route.coordinates,.white.withAlphaComponent(0.85),8)
-                for leg in route.legs { stroke(leg.coordinates,leg.line?.paint ?? .systemBlue,5,leg.kind == .walking) }
+            if let trip { strokeRail(trip.path, product: trip.line.product, color: trip.line.paint, width: 5, group: .trip) }
+        }
+        if currentRoute != route {
+            removeStrokes(.route)
+            currentRoute = route
+            if let route {
+                stroke(route.coordinates, .white.withAlphaComponent(0.85), 8)
+                for leg in route.legs { stroke(leg.coordinates, leg.line?.paint ?? .systemBlue, 5, leg.kind == .walking) }
             }
         }
         wake()
@@ -263,7 +311,7 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         if ProcessInfo.processInfo.arguments.contains("-FollowWidePreview") { return 3600 }
         if ProcessInfo.processInfo.arguments.contains("-FollowClosePreview") { return 240 }
         #endif
-        return 560
+        return 300
     }
 
     func zoomFollowing(by factor: Double) -> Bool {
@@ -277,13 +325,15 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         wake()
     }
 
-    private func pin(_ title:String,_ coordinate:Coordinate,_ stop:NearbyStop?, boardingPoint: Bool = false) {
+    @discardableResult
+    private func pin(_ title:String,_ coordinate:Coordinate,_ stop:NearbyStop?, boardingPoint: Bool = false) -> Pin {
         let p = Pin()
         p.stop = stop
         p.boardingPoint = boardingPoint
         p.title = title
         p.coordinate = coordinate.clCoordinate
         map?.addAnnotation(p)
+        return p
     }
     func mapView(_ mapView: MKMapView, viewFor annotation: any MKAnnotation) -> MKAnnotationView? {
         guard let pin = annotation as? Pin, let stop = pin.stop else { return nil }
@@ -309,34 +359,41 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     private func stroke(_ geometry:[Coordinate],_ color:UIColor,_ width:CGFloat,_ dotted:Bool = false) {
         guard geometry.count > 1 else { return }
         let line = MKPolyline(coordinates:geometry.map(\.clCoordinate),count:geometry.count)
-        addStroke(line,color,width,dotted)
+        addStroke(line,color,width,dotted,group: .route)
     }
 
-    private func strokeRail(_ geometry: [Coordinate], product: TransitProduct, color: UIColor, width: CGFloat) {
+    private func strokeRail(_ geometry: [Coordinate], product: TransitProduct, color: UIColor, width: CGFloat, group: OverlayGroup) {
         let points = Street(geometry).nodes
         guard points.count > 1 else { return }
         guard product == .subway || product == .suburban || product == .regional || product == .express else {
-            addStroke(MKPolyline(points: points, count: points.count), color, width, false)
+            addStroke(MKPolyline(points: points, count: points.count), color, width, false, group: group)
             return
         }
         for (level, span) in RailLevelMap.berlin.split(points, product: product) {
             let line = MKPolyline(points: span, count: span.count)
             if level == .tunnel {
                 let shadow = MKPolyline(points: span, count: span.count)
-                addStroke(shadow, UIColor(red: 0.02, green: 0.12, blue: 0.18, alpha: 0.87), width + 3, false)
-                addStroke(line, UIColor(red: 0.32, green: 0.83, blue: 0.93, alpha: 0.91), width, true)
+                addStroke(shadow, UIColor(red: 0.02, green: 0.12, blue: 0.18, alpha: 0.87), width + 3, false, group: group)
+                addStroke(line, UIColor(red: 0.32, green: 0.83, blue: 0.93, alpha: 0.91), width, true, group: group)
             } else if level == .unknown && product == .subway {
-                addStroke(line, color.withAlphaComponent(0.64), width, true)
+                addStroke(line, color.withAlphaComponent(0.64), width, true, group: group)
             } else {
-                addStroke(line, color, width, false)
+                addStroke(line, color, width, false, group: group)
             }
         }
     }
 
-    private func addStroke(_ line: MKPolyline, _ color: UIColor, _ width: CGFloat, _ dotted: Bool) {
+    private func addStroke(_ line: MKPolyline, _ color: UIColor, _ width: CGFloat, _ dotted: Bool, group: OverlayGroup) {
         lineStyles[ObjectIdentifier(line)] = (color,width,dotted)
+        overlayGroups[group, default: []].append(line)
         map?.addOverlay(line)
     }
+    private func removeStrokes(_ group: OverlayGroup) {
+        guard let lines = overlayGroups.removeValue(forKey: group) else { return }
+        map?.removeOverlays(lines)
+        for line in lines { lineStyles.removeValue(forKey: ObjectIdentifier(line)) }
+    }
+
     func mapView(_ mapView: MKMapView, rendererFor overlay: any MKOverlay) -> MKOverlayRenderer {
         guard let line = overlay as? MKPolyline, let spec = lineStyles[ObjectIdentifier(line)] else {
             return MKOverlayRenderer(overlay:overlay)

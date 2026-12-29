@@ -92,6 +92,11 @@ struct Atlas: View {
         .task {
             // Present the controls before constructing the Metal-backed map.
             await Task.yield()
+            #if DEBUG
+            if LocationManager.previewCity && ProcessInfo.processInfo.arguments.contains("-FollowFlatCheck") {
+                feed.mapAppearance = .flat
+            }
+            #endif
             surfaceReady = true
         }
         #if DEBUG
@@ -114,7 +119,8 @@ struct Atlas: View {
             }
         }
         .task(id: phase) {
-            guard LocationManager.measureBuses || ProcessInfo.processInfo.arguments.contains("-FollowZoomSweep") else { return }
+            guard LocationManager.measureBuses || ProcessInfo.processInfo.arguments.contains("-FollowZoomSweep")
+                    || ProcessInfo.processInfo.arguments.contains("-FollowFlatCheck") else { return }
             print("TransitScene", phase, CACurrentMediaTime())
             guard phase == .active else { return }
             // Keep only the short foreground test from triggering auto-lock.
@@ -153,8 +159,10 @@ struct Atlas: View {
             feed.loadGPSStops(at: fix)
             if firstFix {
                 firstFix = false
-                lens.map?.setCamera(MKMapCamera(lookingAtCenter:fix, fromDistance:LocationManager.initialRange,
-                                               pitch:48, heading:0), animated:false)
+                if let map = lens.map {
+                    map.setCamera(MKMapCamera(lookingAtCenter:fix, fromDistance:LocationManager.initialRange,
+                                              pitch:feed.mapAppearance == .flat ? 0 : 48, heading:0), animated:false)
+                }
             } else {
                 lens.go(fix, range: LocationManager.initialRange)
             }
@@ -309,6 +317,30 @@ struct Atlas: View {
                     }.transition(.move(edge: .bottom).combined(with: .opacity))
                 }
                 if let path = plan.activeRoute {
+                    TimelineView(.periodic(from: .now, by: 15)) { context in
+                        if let ride = path.incomingRide(at: context.date, vehicles: feed.mapVehicles) {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(ride.leg.line?.displayName ?? ride.leg.title).font(.subheadline.bold())
+                                    Text("Board at \(ride.leg.originName) · Est. \(ride.boarding.formatted(date: .omitted, time: .shortened))")
+                                        .font(.caption).lineLimit(1)
+                                }
+                                Spacer()
+                                if let vehicle = ride.vehicle {
+                                    Button {
+                                        releaseCamera()
+                                        feed.selectedVehicleID = vehicle.id
+                                        lens.go(vehicle.coordinate.clCoordinate, range: 950)
+                                    } label: {
+                                        Label("Locate", systemImage: "location.fill")
+                                    }
+                                    .accessibilityLabel("Show incoming vehicle location")
+                                } else {
+                                    Text("Location unavailable").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }.padding(.horizontal, 10)
+                        }
+                    }
                     HStack {
                         Button { feed.activeSheet = .routeDetails } label: {
                             VStack(alignment:.leading) {
