@@ -120,6 +120,24 @@ private func bloodOffload<T: Sendable>(_ body: @escaping @Sendable () throws -> 
     return value
 }
 
+public struct DriveSample: Equatable, Sendable {
+    public var time: Double
+    public var progress: Double
+    public var velocity: Double
+
+    public init(time: Double, progress: Double, velocity: Double) {
+        self.time = time
+        self.progress = progress
+        self.velocity = velocity
+    }
+
+    fileprivate init(_ c: routivio_radar_DriveSample) {
+        self.time = c.time
+        self.progress = c.progress
+        self.velocity = c.velocity
+    }
+}
+
 public func radarDecode(_ request: String) throws -> String {
     var __bloodNeeded: UInt64 = 0
     try withStringBytes(request) { __bloodPtr_0, __bloodLen_0 in
@@ -145,5 +163,17 @@ public func radarDecode(_ request: String) throws -> String {
 
 public func radarDecodeAsync(_ request: String) async throws -> String {
     try await bloodOffload { try radarDecode(request) }
+}
+
+public func sampleDrive(elapsed: Double, duration: Double, speedRatio: Double, braking: Bool, brakingDuration: Double, timed: Bool) -> DriveSample {
+    let __bloodValue = CRoutivioRadar.rv_sample_drive(elapsed, duration, speedRatio, braking, brakingDuration, timed)
+    bloodAssertNoTrap()
+    return DriveSample(__bloodValue)
+}
+
+public func followTurn(heading: Double, bearing: Double, elapsed: Double, reduced: Bool) -> Double {
+    let __bloodValue = CRoutivioRadar.rv_follow_turn(heading, bearing, elapsed, reduced)
+    bloodAssertNoTrap()
+    return __bloodValue
 }
 

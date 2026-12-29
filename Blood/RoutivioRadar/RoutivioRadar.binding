@@ -3,8 +3,14 @@
 module RoutivioRadar
 header RoutivioRadar.h
 symbols rv_
-types rv_
+types routivio_radar_
 error RoutivioRadarError
   1 bad_request
   2 bad_result
 fn radar_decode(request string) -> string throws RoutivioRadarError as rv_radar_decode
+record DriveSample
+  time f64
+  progress f64
+  velocity f64
+fn sample_drive(elapsed f64, duration f64, speed_ratio f64, braking bool, braking_duration f64, timed bool) -> DriveSample as rv_sample_drive
+fn follow_turn(heading f64, bearing f64, elapsed f64, reduced bool) -> f64 as rv_follow_turn

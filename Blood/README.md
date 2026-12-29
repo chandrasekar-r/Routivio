@@ -1,9 +1,23 @@
-# Blood RoutivioRadar — the Berlin radar decode in Blood (Phase 1)
+# Blood in native Routivio
 
 This directory holds the first production slice written in Blood: the Berlin radar
 response decode, validation and viewport clipping. Swift keeps URLSession, the poll
 loop, failover and the MapKit/3D rendering; it calls Blood through a generated Swift
-package and maps the result back into its existing `Vehicle` model.
+package and maps the result back into its existing `Vehicle` model. The same native library
+now calculates the vehicle velocity profile and Follow camera yaw. Routivio builds and runs
+from `Routivio.xcodeproj` with the checked-in XCFramework.
+
+## BloodKit vehicle layer
+
+`RoutivioVehicles` uses Blood 0.0.25 and a pinned BloodKit dependency. Its transparent Metal pass
+draws shaded, beveled vehicles over MapKit. It consumes projected ground axes from the existing
+vehicle poses and scales each body uniformly in metres with bounded magnification at wide zooms.
+The same camera control offers centered Follow and the lower, forward-looking Street view.
+
+The Xcode project links separate arm64 device and simulator slices. To regenerate them, run
+`bash Blood/scripts/build_vehicles.sh` from the repository root. The script verifies the package
+lock, runs the Blood tests and rebuilds the XCFramework. An ordinary Xcode build uses the
+checked-in slices and needs neither the Blood compiler nor Expo.
 
 Research, options and evidence: [`../Docs/Blood/README.md`](../Docs/Blood/README.md).
 
@@ -12,9 +26,10 @@ Research, options and evidence: [`../Docs/Blood/README.md`](../Docs/Blood/README
 | Path | Role |
 | --- | --- |
 | `RoutivioRadar/radar.blood` | `std.json` DTOs + `radar_decode(request) -> response` (pure, no I/O) |
-| `RoutivioRadar/c_api.blood` | `@export("rv_radar_decode")` C wire shim (JSON in, JSON out) |
-| `RoutivioRadar/RoutivioRadar.binding` | explicit `blood-swift` schema for the one function |
-| `RoutivioRadar/radar_tests.blood` | 7 Blood tests incl. the live 22.7 KB BVG sample |
+| `RoutivioRadar/motion.blood` | Vehicle acceleration, braking and Follow camera yaw |
+| `RoutivioRadar/c_api.blood` | C exports for radar decoding and vehicle motion |
+| `RoutivioRadar/RoutivioRadar.binding` | Explicit `blood-swift` schema for the exported functions |
+| `RoutivioRadar/radar_tests.blood` | 9 Blood tests covering the live BVG sample, motion and Follow camera yaw |
 | `RoutivioRadar/package.blood` | package manifest (`ffi: Ffi { symbols: ["rv_*"] }`) |
 | `scripts/test.sh` | build the std workspace and run the Blood tests |
 | `bench/` | Swift vs Blood decode benchmark (`bench/README.md`, `bench/main.swift`, `bench/radar-sample.json`) |

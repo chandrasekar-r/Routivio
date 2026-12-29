@@ -1,5 +1,11 @@
 # All-Blood migration plan — UI included
 
+> The Expo plan below records the prototype. The current iOS migration uses the standalone
+> Xcode target and keeps MapKit and the system extensions working while app logic moves to Blood.
+> BloodKit now draws the 3D vehicle layer in the Xcode app. Blood defines the meshes, zoom
+> scaling and Street camera transition. MapKit supplies the ground projection, and the app
+> uses its existing route matching and Follow camera updates.
+
 Status: started 2026-12-26 after Phase 1 (radar core) landed. This is the plan for the
 next stage: move the remaining data/state logic and the whole app UI into Blood.
 

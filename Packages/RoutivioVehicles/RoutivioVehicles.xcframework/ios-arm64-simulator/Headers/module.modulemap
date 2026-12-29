@@ -1,0 +1,6 @@
+module RoutivioVehicles {
+    header "RoutivioVehicles.h"
+    link framework "Metal"
+    link framework "QuartzCore"
+    export *
+}

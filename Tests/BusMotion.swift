@@ -21,5 +21,27 @@ import MapKit
             }
         }
         print("PASS — 12 delayed-fix cases, monotonic movement at 60 Hz and no overshoot")
+
+        let tight = RadarViewport(corners: [
+            Coordinate(latitude: 52.521, longitude: 13.411),
+            Coordinate(latitude: 52.519, longitude: 13.411),
+            Coordinate(latitude: 52.519, longitude: 13.409),
+            Coordinate(latitude: 52.521, longitude: 13.409)
+        ])
+        let fix = Coordinate(latitude: 52.522, longitude: 13.410)
+        precondition(!tight.contains(fix))
+        let tracking = tight.coveringFollowFix(fix)
+        precondition(tracking.intersectsServiceArea && tracking.contains(fix))
+        precondition(tight.corners.allSatisfy(tracking.contains))
+        let wide = RadarViewport(corners: [
+            Coordinate(latitude: 53.0, longitude: 14.0),
+            Coordinate(latitude: 52.0, longitude: 14.0),
+            Coordinate(latitude: 52.0, longitude: 13.0),
+            Coordinate(latitude: 53.0, longitude: 13.0)
+        ])
+        let narrowed = wide.coveringFollowFix(fix)
+        precondition(narrowed.intersectsServiceArea && narrowed.contains(fix))
+        precondition(!narrowed.contains(wide.corners[0]))
+        print("PASS — Follow includes the live fix at close zoom and keeps a bounded radar at wide zoom")
     }
 }

@@ -46,6 +46,21 @@ final class Motor: UIControl {
     private var shownCars = 0
     let carCount: Int
     let product: TransitProduct
+    let colors: VehicleColors
+    private let lineLabel: String
+    private let accessibilityTitle: String
+    private var railSample: (point: MKMapPoint, heading: Double)?
+    private(set) var railLevel: RailLevel = .unknown
+    var showsSurfaceBody: Bool { railLevel != .tunnel && (product != .subway || railLevel == .surface) }
+    var usesMetal = false {
+        didSet {
+            guard usesMetal != oldValue else { return }
+            body3D.isHidden = usesMetal
+            for car in trailers { car.isHidden = usesMetal }
+            for joint in couplings { joint.isHidden = usesMetal }
+            lastScale = .infinity
+        }
+    }
     // Real dimensions for this line's rolling stock; nil for buses and ferries.
     let stock: RollingStock?
     // False until the heading comes from the route, a feed bearing or movement.
@@ -81,6 +96,14 @@ final class Motor: UIControl {
         road = Street(route)
         stamp = now
         product = bus.line.product
+        lineLabel = bus.line.displayName
+        accessibilityTitle = bus.line.displayName + ", " + bus.direction
+        if product == .ferry {
+            colors = VehicleColors(Livery(body: .systemTeal, lower: .systemBlue, band: .white,
+                                          roof: UIColor(white: 0.86, alpha: 1), roofDetail: .gray))
+        } else {
+            colors = VehicleColors(Livery.of(product, berlin: bus.coordinate.inBerlin))
+        }
         stock = RollingStock.stock(for: product, line: bus.line.name, berlin: bus.coordinate.inBerlin)
         carCount = stock?.cars ?? 1
         super.init(frame:CGRect(x:0,y:0,width:44,height:48))
@@ -95,7 +118,7 @@ final class Motor: UIControl {
         }
         isAccessibilityElement = true
         accessibilityTraits = .button
-        accessibilityLabel = bus.line.displayName + ", " + bus.direction
+        accessibilityLabel = accessibilityTitle
         let product = self.product
         if road.nodes.count > 1 { track = road }
         body3D.position = CGPoint(x:22,y:24)
@@ -131,6 +154,21 @@ final class Motor: UIControl {
 
     // Model points per metre for consists.
     static let pointsPerMetre: CGFloat = 5
+
+    func updateRailLevel() {
+        guard product == .subway || product == .suburban || product == .regional || product == .express else { return }
+        if let sample = railSample, sample.point.distance(to: location) < 1.5,
+           cos(sample.heading - heading) > 0.97 { return }
+        railSample = (location, heading)
+        let level = RailLevelMap.berlin.level(at: location, heading: headingKnown ? heading : nil, product: product)
+        guard level != railLevel else { return }
+        railLevel = level
+        badge.text = level == .tunnel ? "↓ " + lineLabel : lineLabel
+        accessibilityLabel = level == .tunnel ? "Underground, " + accessibilityTitle : accessibilityTitle
+        let width = max(32, badge.intrinsicContentSize.width + 12)
+        badge.frame = CGRect(x: 22-width/2, y: badge.frame.minY, width: width, height: badge.frame.height)
+        lastScale = .infinity
+    }
 
     private func buildStock(_ stock: RollingStock, livery: Livery, line: UIColor) {
         let ppm = Self.pointsPerMetre
@@ -414,6 +452,19 @@ final class Motor: UIControl {
 
     func recover(after gap: Double, at time: Double) {
         guard let path = drive, path.began <= time-gap+0.02 else { return }
+        if gap >= 6 {
+            // After a long display pause, rejoin from the last visible pose.
+            // Replaying the entire pause would keep the marker behind the feed.
+            guard let start = path.street.match(location),
+                  abs(path.b - start) > 0.01 else { return }
+            let distance = location.distance(to: path.street.point(path.b))
+            drive = Drive(street: path.street, a: start, b: path.b, began: time,
+                          duration: min(8, max(2.5, distance / 9)), initial: location,
+                          initialAngle: heading, speedRatio: 0, wheelbase: path.wheelbase)
+            nextDrive = nil
+            recovery = nil
+            return
+        }
         recovery = (time, gap - 1.0/60)
     }
 
@@ -470,7 +521,8 @@ final class Motor: UIControl {
         center = point
         // No route, bearing or movement yet: show only the compact line badge.
         let unknown = stock != nil && !headingKnown
-        if body3D.isHidden != unknown { body3D.isHidden = unknown }
+        let hideBody = unknown || usesMetal || !showsSurfaceBody
+        if body3D.isHidden != hideBody { body3D.isHidden = hideBody }
         if unknown {
             for car in trailers where !car.isHidden { car.isHidden = true }
             for joint in couplings where !joint.isHidden { joint.isHidden = true }
@@ -482,10 +534,20 @@ final class Motor: UIControl {
         if stock != nil { scale = unitScale }
         modelScale = scale
         drawnScale = scale
-        if active != selected {
+        if active != selected || layer.zPosition != (selected ? 4 : 3) {
             active = selected
-            layer.zPosition = selected ? 3 : 0
+            layer.zPosition = selected ? 4 : 3
             badge.layer.borderWidth = selected ? 3 : 2
+        }
+        if usesMetal {
+            badge.frame.origin.y = -3 - 22 * scale
+            carOffsets = offsets
+            shownCars = 1
+            for index in cars.indices.dropFirst() {
+                if cars[index].clamped && cars[index].point.distance(to: cars[index - 1].point) < 1e-6 { break }
+                shownCars += 1
+            }
+            return
         }
         let moved = carCount > 1 && (offsets != carOffsets || cars.map(\.angle) != carAngles)
         guard moved || abs(lastRotation-angle)>0.001 || lastPitch != pitch || lastScale != scale
@@ -520,8 +582,9 @@ final class Motor: UIControl {
             // Hide cars that were clamped onto the route end on top of another car.
             var show = k < cars.count && k < offsets.count
             if show && cars[k].clamped && cars[k].point.distance(to: cars[k-1].point) < 1e-6 { show = false }
-            if car.isHidden == show { car.isHidden = !show }
-            if coupling.isHidden == show { coupling.isHidden = !show }
+            let hideCar = !show || usesMetal || !showsSurfaceBody
+            if car.isHidden != hideCar { car.isHidden = hideCar }
+            if coupling.isHidden != hideCar { coupling.isHidden = hideCar }
             guard show else { continue }
             shownCars += 1
             let offset = offsets[k]

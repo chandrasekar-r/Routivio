@@ -1,0 +1,19 @@
+namespace routivio_vehicles_tests
+
+test "the vehicle remains true to scale at close zoom" {
+    assert routivio_vehicles.scale(12.0, 2.0) == 1.0
+    assert routivio_vehicles.scale(18.4, 1.0) == 1.0
+}
+
+test "overview readability scales all axes by one bounded factor" {
+    assert routivio_vehicles.scale(13.0, 0.5) == 2.0
+    assert routivio_vehicles.scale(12.0, 0.01) == 2.8
+}
+
+test "the follow camera eases in both directions without overshoot" {
+    let at = routivio_vehicles.camera_step(0.0, 1.0, 1.0 / 60.0, false)
+    assert at > 0.0 && at < 0.2
+    assert routivio_vehicles.camera_step(at, 0.0, 1.0 / 60.0, false) < at
+    assert routivio_vehicles.camera_step(0.0, 1.0, 2.0, false) < 0.3
+    assert routivio_vehicles.camera_step(0.0, 1.0, 0.0, true) == 1.0
+}

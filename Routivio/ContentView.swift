@@ -112,7 +112,7 @@ struct Atlas: View {
             }
         }
         .task(id: phase) {
-            guard LocationManager.measureBuses else { return }
+            guard LocationManager.measureBuses || ProcessInfo.processInfo.arguments.contains("-FollowZoomSweep") else { return }
             print("TransitScene", phase, CACurrentMediaTime())
             guard phase == .active else { return }
             // Keep only the short foreground test from triggering auto-lock.
@@ -273,9 +273,22 @@ struct Atlas: View {
                     Ticket(line: vehicle.line)
                     VStack(alignment: .leading) {
                         Text(vehicle.direction).font(.headline).lineLimit(1)
-                        Text(vehicle.nextStop.map { "Next · " + $0.name } ?? "Following vehicle").font(.caption).foregroundStyle(.secondary)
+                        Text(feed.followIsLastKnown ? "Last known position" :
+                             feed.followedRailLevel == .tunnel ? "Underground" :
+                             vehicle.nextStop.map { "Next · " + $0.name } ?? "Following vehicle")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
+                    Button {
+                        feed.streetFollowCamera.toggle()
+                    } label: {
+                        Image(systemName: feed.streetFollowCamera ? "video.fill" : "video")
+                            .frame(minWidth: 44, minHeight: 44)
+                    }
+                    .foregroundStyle(feed.streetFollowCamera ? Color.lime : .white)
+                    .disabled(feed.followedRailLevel == .tunnel)
+                    .accessibilityLabel(feed.followedRailLevel == .tunnel ? "Street camera available above ground" :
+                                        feed.streetFollowCamera ? "Switch to centered camera" : "Switch to street camera")
                     Button("End") { feed.followedVehicleID = nil }.foregroundStyle(Color.lime).frame(minHeight: 44)
                 }.padding(8)
             } else {

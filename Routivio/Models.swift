@@ -326,6 +326,27 @@ struct RadarViewport: Equatable, Sendable {
         north > south && east > west && !tooWide && center.validTransitPoint && west >= -180 && east <= 180
     }
 
+    func coveringFollowFix(_ fix: Coordinate) -> RadarViewport {
+        let latitudeRadius = 0.005
+        let longitudeRadius = min(0.04, latitudeRadius / max(0.12, cos(fix.latitude * .pi / 180)))
+        func rectangle(north: Double, south: Double, east: Double, west: Double) -> RadarViewport {
+            RadarViewport(corners: [
+                Coordinate(latitude: north, longitude: east),
+                Coordinate(latitude: south, longitude: east),
+                Coordinate(latitude: south, longitude: west),
+                Coordinate(latitude: north, longitude: west)
+            ])
+        }
+        let tracking = rectangle(north: min(90, fix.latitude + latitudeRadius),
+                                 south: max(-90, fix.latitude - latitudeRadius),
+                                 east: min(180, fix.longitude + longitudeRadius),
+                                 west: max(-180, fix.longitude - longitudeRadius))
+        guard intersectsServiceArea else { return tracking }
+        let combined = rectangle(north: max(north, tracking.north), south: min(south, tracking.south),
+                                 east: max(east, tracking.east), west: min(west, tracking.west))
+        return combined.intersectsServiceArea ? combined : tracking
+    }
+
     func contains(_ point: Coordinate) -> Bool {
         guard point.latitude >= south, point.latitude <= north,
               point.longitude >= west, point.longitude <= east else { return false }

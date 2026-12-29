@@ -111,6 +111,8 @@ final class AppViewModel: ObservableObject {
     }
     @Published var followedVehicleID: String? {
         didSet {
+            if oldValue != followedVehicleID { followMissedSince = nil }
+            if oldValue != followedVehicleID { followedRailLevel = .unknown }
             if oldValue != followedVehicleID, let active = rideActivity {
                 rideActivity = nil
                 rideExit = nil
@@ -119,6 +121,10 @@ final class AppViewModel: ObservableObject {
             }
         }
     }
+    @Published var streetFollowCamera = false
+    @Published var followedRailLevel: RailLevel = .unknown
+    @Published private var followMissedSince: Date?
+    var followIsLastKnown: Bool { followMissedSince != nil }
 
     private var rideActivity: Activity<RideActivity>?
     private var rideExit: Stopover?
@@ -335,7 +341,13 @@ final class AppViewModel: ObservableObject {
 
     /// While a route is chosen, radar polls the route's own footprint so its
     /// live vehicles stay visible even when the fitted 3D map is too wide.
-    private var radarViewport: RadarViewport? { routeArea ?? viewport }
+    private var radarViewport: RadarViewport? {
+        if let routeArea { return routeArea }
+        guard let id = followedVehicleID, let vehicle = vehicles.first(where: { $0.id == id }),
+              let viewport else { return viewport }
+        if viewport.center.inBerlin != vehicle.coordinate.inBerlin { return viewport }
+        return viewport.coveringFollowFix(vehicle.coordinate)
+    }
 
     var europeanMap: Bool { radarViewport.map { $0.intersectsServiceArea && !$0.center.inBerlin } ?? false }
 
@@ -353,7 +365,8 @@ final class AppViewModel: ObservableObject {
             if locationManager != nil { scheduleWeather() }
             return
         }
-        if viewport?.center.inBerlin != area.center.inBerlin || !area.intersectsServiceArea {
+        if viewport?.center.inBerlin != area.center.inBerlin ||
+            (!area.intersectsServiceArea && followedVehicleID == nil) {
             vehicles = []
             selectedLineID = nil
             followedVehicleID = nil
@@ -367,12 +380,12 @@ final class AppViewModel: ObservableObject {
         }
         viewport = area
         if locationManager != nil { scheduleWeather() }
-        if vehicles.contains(where: { !area.contains($0.coordinate) }) {
-            vehicles.removeAll { !area.contains($0.coordinate) }
+        if vehicles.contains(where: { $0.id != followedVehicleID && !area.contains($0.coordinate) }) {
+            vehicles.removeAll { $0.id != followedVehicleID && !area.contains($0.coordinate) }
         }
         // A tracking camera never settles. Keep the poll alive and use
         // the latest footprint on each request and again on receipt.
-        if followedVehicleID != nil, radarTask != nil, area.intersectsServiceArea { return }
+        if followedVehicleID != nil, radarTask != nil, radarViewport?.intersectsServiceArea == true { return }
         if !area.intersectsServiceArea {
             feedState = .idle
             errorMessage = nil
@@ -455,15 +468,29 @@ final class AppViewModel: ObservableObject {
             if radarSource != result.source {
                 routePathTask?.cancel()
                 radarSource = result.source
-                if followedVehicleID != nil { followedVehicleID = nil }
             }
             let previousPaths = Dictionary(vehicles.map { ($0.id, $0.movementPath) }, uniquingKeysWith: { first, _ in first })
-            let currentArea = self.radarViewport ?? viewport
-            let updatedVehicles = result.vehicles.filter { currentArea.contains($0.coordinate) }.map { vehicle -> Vehicle in
+            let currentArea = routeArea ?? self.viewport ?? viewport
+            var updatedVehicles = result.vehicles.filter {
+                $0.id == followedVehicleID || (currentArea.intersectsServiceArea && currentArea.contains($0.coordinate))
+            }.map { vehicle -> Vehicle in
                 var vehicle = vehicle
                 if vehicle.movementPath.count >= 2 { return vehicle }
                 vehicle.movementPath = routePathCache[vehicle.id] ?? previousPaths[vehicle.id] ?? []
                 return vehicle
+            }
+            if let id = followedVehicleID, !updatedVehicles.contains(where: { $0.id == id }),
+               let lastFix = vehicles.first(where: { $0.id == id }) {
+                // A view change or a partial feed can briefly omit the followed
+                // trip. Keep the same motor and its current route until the
+                // feed recovers or the hold expires.
+                let now = Date()
+                if followMissedSince == nil { followMissedSince = now }
+                if let missed = followMissedSince, now.timeIntervalSince(missed) < 25 {
+                    updatedVehicles.append(lastFix)
+                }
+            } else {
+                followMissedSince = nil
             }
             let ids = Set(updatedVehicles.map(\.id))
             routePathCache = routePathCache.filter { ids.contains($0.key) }

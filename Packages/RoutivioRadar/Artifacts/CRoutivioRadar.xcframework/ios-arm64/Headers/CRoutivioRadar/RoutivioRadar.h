@@ -22,7 +22,22 @@
 extern "C" {
 #endif
 
+typedef struct routivio_radar_DriveSample {
+    double time;
+    double progress;
+    double velocity;
+} routivio_radar_DriveSample;
+#if defined(__cplusplus) && (__cplusplus >= 201103L || (defined(_MSVC_LANG) && _MSVC_LANG >= 201103L))
+static_assert(sizeof(routivio_radar_DriveSample) == 24, "routivio_radar_DriveSample size mismatch");
+static_assert(alignof(routivio_radar_DriveSample) == 8, "routivio_radar_DriveSample alignment mismatch");
+#elif defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
+_Static_assert(sizeof(routivio_radar_DriveSample) == 24, "routivio_radar_DriveSample size mismatch");
+_Static_assert(_Alignof(routivio_radar_DriveSample) == 8, "routivio_radar_DriveSample alignment mismatch");
+#endif
+
+extern double rv_follow_turn(double heading, double bearing, double elapsed, bool reduced);
 extern int32_t rv_radar_decode(const uint8_t *p0_ptr, size_t p0_len, uint8_t *out_ptr, size_t out_len, uint64_t *written, uint8_t *err_ptr, size_t err_len);
+extern routivio_radar_DriveSample rv_sample_drive(double elapsed, double duration, double speed_ratio, bool braking, double braking_duration, bool timed);
 
 /* Embedding runtime: a foreign thread registers its exit hook (its arena is adopted
    by its first allocation), and every refused call leaves a zero sentinel plus this

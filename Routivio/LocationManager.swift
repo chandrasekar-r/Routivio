@@ -56,6 +56,14 @@ final class LocationManager: NSObject, ObservableObject {
 
     func start() {
         if Self.previewCity {
+            #if DEBUG
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-FollowZoomSweep"), let flag = args.firstIndex(of: "-FollowVehiclePreview"),
+               args.indices.contains(flag + 1), args[flag + 1] == "bus" {
+                coordinate = CLLocationCoordinate2D(latitude: 52.4459, longitude: 13.4347)
+                return
+            }
+            #endif
             coordinate = Self.viennaTest ? CLLocationCoordinate2D(latitude:48.206, longitude:16.349) : CLLocationCoordinate2D(latitude: 52.521, longitude: 13.412)
             return
         }

@@ -10,6 +10,16 @@ namespace routivio_radar.c_api;
 
 pub fn shim_root() { () }
 
+@export("rv_sample_drive")
+pub fn sample_drive(elapsed: f64, duration: f64, speed_ratio: f64, braking: bool, braking_duration: f64, timed: bool) -> routivio_radar.DriveSample {
+    routivio_radar.sample_drive(elapsed, duration, speed_ratio, braking, braking_duration, timed)
+}
+
+@export("rv_follow_turn")
+pub fn follow_turn(heading: f64, bearing: f64, elapsed: f64, reduced: bool) -> f64 {
+    routivio_radar.follow_turn(heading, bearing, elapsed, reduced)
+}
+
 priv fn write_error(mut err: [u8], message: str) {
     if err.len() == 0u64 { return }
     let bytes: Vec<u8> = std.bytes.of_str(message)

@@ -1,28 +1,69 @@
 import MapKit
+#if canImport(RoutivioRadar)
+import RoutivioRadar
+#endif
 
 // Route distances and interpolation share one map-point coordinate system.
 struct Street {
     var nodes: [MKMapPoint] = []
     var chain: [Double] = []
     init(_ points: [Coordinate]) {
+        var raw: [MKMapPoint] = []
         for coordinate in points {
             let p = MKMapPoint(coordinate.clCoordinate)
-            let d = nodes.last.map { hypot(p.x - $0.x, p.y - $0.y) } ?? 0
-            if !nodes.isEmpty && d < 0.001 { continue }
-            chain.append((chain.last ?? 0) + d)
-            nodes.append(p)
+            if let last = raw.last, hypot(p.x - last.x, p.y - last.y) < 0.001 { continue }
+            raw.append(p)
         }
+        guard let start = raw.first else { return }
+        append(start)
+        for index in raw.indices.dropFirst().dropLast() {
+            let previous = raw[index - 1], corner = raw[index], next = raw[index + 1]
+            let incoming = hypot(corner.x - previous.x, corner.y - previous.y)
+            let outgoing = hypot(next.x - corner.x, next.y - corner.y)
+            let dot = ((corner.x - previous.x) / incoming) * ((next.x - corner.x) / outgoing)
+                + ((corner.y - previous.y) / incoming) * ((next.y - corner.y) / outgoing)
+            let unit = MKMapPointsPerMeterAtLatitude(corner.coordinate.latitude)
+            // Neighboring corners can't overlap, and a simplified right angle
+            // stays within a few metres of the surveyed street or rail line.
+            let trim = min(incoming * 0.4, outgoing * 0.4, unit * 8)
+            guard dot < 0.999, dot > -0.985, trim > unit * 0.5 else {
+                append(corner)
+                continue
+            }
+            let entry = corner.towards(previous, trim / incoming)
+            let exit = corner.towards(next, trim / outgoing)
+            append(entry)
+            let steps = max(6, Int(ceil(acos(max(-1, min(1, dot))) / (.pi / 24))))
+            for step in 1...steps {
+                let t = Double(step) / Double(steps)
+                append(entry.towards(corner, t).towards(corner.towards(exit, t), t))
+            }
+        }
+        if raw.count > 1, let end = raw.last { append(end) }
+    }
+
+    private mutating func append(_ point: MKMapPoint) {
+        if let last = nodes.last {
+            let distance = hypot(point.x - last.x, point.y - last.y)
+            guard distance >= 0.001 else { return }
+            chain.append((chain.last ?? 0) + distance)
+        } else {
+            chain.append(0)
+        }
+        nodes.append(point)
     }
 
     func match(_ p: MKMapPoint) -> Double? {
         guard nodes.count > 1 else { return nil }
-        var best = MKMapPointsPerMeterAtLatitude(p.coordinate.latitude) * 50
+        let maximumError = MKMapPointsPerMeterAtLatitude(p.coordinate.latitude) * 50
+        var best = maximumError * maximumError
         var result: Double?
         for i in 1..<nodes.count {
             let a = nodes[i-1], b = nodes[i]
             let dx = b.x-a.x, dy = b.y-a.y
             let f = min(1,max(0,((p.x-a.x)*dx + (p.y-a.y)*dy)/(dx*dx+dy*dy)))
-            let error = hypot(p.x-a.x-dx*f,p.y-a.y-dy*f)
+            let x = p.x-a.x-dx*f, y = p.y-a.y-dy*f
+            let error = x*x + y*y
             if error < best {
                 best = error
                 result = chain[i-1] + (chain[i]-chain[i-1])*f
@@ -63,6 +104,15 @@ struct Drive {
     var brakingDuration: Double? = nil
 
     func pose(_ now: Double) -> (point: MKMapPoint, angle: Double, speed: Double) {
+        #if canImport(RoutivioRadar)
+        let sample = sampleDrive(elapsed: now - began, duration: duration, speedRatio: speedRatio,
+                                 braking: brakingDuration != nil, brakingDuration: brakingDuration ?? 0,
+                                 timed: timed)
+        let t = sample.time
+        let f = sample.progress
+        let velocity = sample.velocity
+        #else
+        // Standalone macOS check programs can run without the iOS library.
         let t = min(1,max(0,(now-began)/duration))
         // Integrate a short velocity transition, a constant cruise, then a
         // braking ramp. The area is exactly one, so we never pass a fix.
@@ -86,17 +136,17 @@ struct Drive {
             progress = cruise*t + (speedRatio-cruise)*entry/2
         }
         let f = min(1,max(0,progress))
+        #endif
         let speed = abs(b-a)*velocity/duration
         let s = a+(b-a)*f
         let sign = b < a ? -1.0 : 1.0
         let front = street.point(s+wheelbase*sign)
         let back = street.point(s-wheelbase*sign)
         let hub = street.point(s)
-        let rounded = hub.towards(front.towards(back,0.5),min(0.32,4*f,4*(1-f)))
         let origin = street.point(a)
         let weight = pow(max(0,1-t*4),2)
-        let position = MKMapPoint(x:rounded.x+(initial.x-origin.x)*weight,
-                                  y:rounded.y+(initial.y-origin.y)*weight)
+        let position = MKMapPoint(x:hub.x+(initial.x-origin.x)*weight,
+                                  y:hub.y+(initial.y-origin.y)*weight)
         let heading = atan2(front.x-back.x,back.y-front.y)
         let delta = heading-initialAngle
         let turn = atan2(sin(delta),cos(delta))
@@ -116,9 +166,13 @@ struct FollowPose {
          bounds: CGRect, reduced: Bool) {
         target = position
         anchor = CGPoint(x:bounds.midX,y:bounds.midY)
+        #if canImport(RoutivioRadar)
+        turn = followTurn(heading: heading, bearing: bearing, elapsed: elapsed, reduced: reduced)
+        #else
         let difference = heading - bearing
         let delta = atan2(sin(difference),cos(difference))
         turn = reduced || abs(delta) <= 0.003 ? 0 : delta * (1-exp(-4*min(0.05,max(0,elapsed))))
+        #endif
     }
 }
 

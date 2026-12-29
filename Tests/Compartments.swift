@@ -49,7 +49,9 @@ import MapKit
                              Coordinate(latitude: 52.5200, longitude: 13.4100),
                              Coordinate(latitude: 52.5230, longitude: 13.4100)])
         let unit = MKMapPointsPerMeterAtLatitude(52.52)
-        let turn = street.chain[1]
+        let turn = street.match(MKMapPoint(CLLocationCoordinate2D(latitude: 52.52, longitude: 13.41)))!
+        precondition(street.nodes.count > 3, "a sharp corner must have intermediate points")
+        precondition(street.point(turn).distance(to: MKMapPoint(CLLocationCoordinate2D(latitude: 52.52, longitude: 13.41))) < 3)
         let spacing = offsets(large, unit: unit)
 
         // Lead just after the corner, heading north: trailing cars reach back around it.
@@ -111,6 +113,27 @@ import MapKit
         precondition(eastward != nil && abs(eastward! - 0) < 0.05, "destination north of the corner means heading north")
         let westward = Consist.tangent(street, at: street.match(lead)!, towards: Coordinate(latitude: 52.5200, longitude: 13.4055))
         precondition(westward != nil && abs(abs(westward!) - .pi) < 0.05, "destination west of the corner means heading south")
+
+        // Sample a moving lead and its trailing cars at 60 Hz through the turn.
+        let approach = turn - 24 * unit
+        let drive = Drive(street: street, a: approach, b: turn + 24 * unit, began: 0, duration: 8,
+                          initial: street.point(approach), initialAngle: .pi / 2,
+                          speedRatio: 1, wheelbase: 6 * unit, timed: true)
+        var previous: [CarPose] = []
+        for frame in 0...480 {
+            let pose = drive.pose(Double(frame) / 60)
+            let cars = Consist.poses(lead: pose.point, heading: pose.angle, street: street,
+                                     forward: 1, offsets: Array(spacing.prefix(3)))
+            if !previous.isEmpty {
+                for (old, car) in zip(previous, cars) {
+                    let turn = atan2(sin(car.angle - old.angle), cos(car.angle - old.angle))
+                    precondition(abs(turn) < .pi / 60, "a car changed heading too abruptly in one frame")
+                    precondition(car.point.distance(to: old.point) < 0.25, "a car jumped through the corner")
+                }
+            }
+            previous = cars
+        }
+        precondition(abs(previous[0].angle) < 0.01)
 
         print("PASS — rolling stock specs, curved-route placement, spacing, end clamping and heading fallback")
     }

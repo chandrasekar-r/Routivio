@@ -1,0 +1,37 @@
+namespace routivio_radar;
+
+@repr(C)
+pub struct DriveSample {
+    time: f64,
+    progress: f64,
+    velocity: f64,
+}
+
+pub fn sample_drive(elapsed: f64, duration: f64, speed_ratio: f64, braking: bool, braking_duration: f64, timed: bool) -> DriveSample {
+    let t = std.f64.min(1.0, std.f64.max(0.0, elapsed / duration))
+    if timed { return DriveSample { time: t, progress: t, velocity: 1.0 } }
+
+    let entry = std.f64.min(0.22, 1.8 / duration)
+    let exit = if braking { braking_duration / duration } else { std.f64.min(0.25, 2.2 / duration) }
+    let cruise = (1.0 - speed_ratio * entry / 2.0) / (1.0 - (entry + exit) / 2.0)
+    let velocity: f64 = cruise
+    let progress: f64 = 0.0
+    if t < entry {
+        velocity = speed_ratio + (cruise - speed_ratio) * (t / entry)
+        progress = t * (speed_ratio + velocity) / 2.0
+    } else if t > 1.0 - exit {
+        velocity = cruise * (1.0 - t) / exit
+        progress = 1.0 - velocity * (1.0 - t) / 2.0
+    } else {
+        progress = cruise * t + (speed_ratio - cruise) * entry / 2.0
+    }
+    DriveSample { time: t, progress: std.f64.min(1.0, std.f64.max(0.0, progress)), velocity }
+}
+
+pub fn follow_turn(heading: f64, bearing: f64, elapsed: f64, reduced: bool) -> f64 {
+    let difference = heading - bearing
+    let delta = std.f64.atan2(std.f64.sin(difference), std.f64.cos(difference))
+    if reduced || std.f64.abs(delta) <= 0.003 { return 0.0 }
+    let dt = std.f64.min(0.05, std.f64.max(0.0, elapsed))
+    delta * (1.0 - std.f64.exp(-4.0 * dt))
+}

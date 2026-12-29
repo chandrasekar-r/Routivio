@@ -1,4 +1,5 @@
 import MapKit
+import RoutivioVehicles
 import SwiftUI
 
 struct CitySurface: UIViewRepresentable {
@@ -28,6 +29,7 @@ struct CitySurface: UIViewRepresentable {
     }
     static func dismantleUIView(_ view: MKMapView, coordinator: Director) {
         coordinator.clock?.invalidate()
+        coordinator.vehicleScene?.shutdown()
         view.delegate = nil
     }
 }
@@ -49,6 +51,27 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     }
     let feed: AppViewModel
     weak var map: MKMapView?
+    var vehicleScene: VehicleScene?
+    private var metalWasPresented = false
+    private var streetBlend = 0.0
+    private var streetBaseRange = 560.0
+    private var appliedStreetRange: Double?
+    #if DEBUG
+    private var didStartFollowPreview = false
+    private var previewOfferedAt: Double?
+    private var previewStartedAt: Double?
+    private var previewWindowAt = 0.0
+    private var previewZoomPhase = 0
+    private var previewPoint: MKMapPoint?
+    private var previewHeading: Double?
+    private var previewLastFrame = 0.0
+    private var previewIntervals: [Double] = []
+    private var previewDistance = 0.0
+    private var previewTurn = 0.0
+    private var previewPeakTurn = 0.0
+    private var previewMetalFrames = 0
+    private let runsZoomSweep = ProcessInfo.processInfo.arguments.contains("-FollowZoomSweep")
+    #endif
     var clock: CADisplayLink?
     var motors: [String:Motor] = [:]
     var drawOrder: [String] = []
@@ -74,6 +97,10 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     func mount(_ map: MKMapView) {
         self.map = map
         map.delegate = self
+        let vehicles = VehicleScene(frame: map.bounds, displayScale: map.traitCollection.displayScale)
+        vehicles.onFirstPresentation = { [weak self] in self?.wake() }
+        vehicleScene = vehicles
+        map.addSubview(vehicles)
         let link = CADisplayLink(target:self, selector:#selector(render))
         link.preferredFrameRateRange = CAFrameRateRange(minimum:30,maximum:120,preferred:60)
         link.add(to:.main,forMode:.common)
@@ -153,13 +180,38 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         if focus != feed.followedVehicleID {
             focus = feed.followedVehicleID
             setFollowMargins(focus != nil, on:map)
+            streetBlend = 0
+            appliedStreetRange = nil
             if let id = focus, let motor = motors[id] {
                 fittingUntil = now
-                let camera = MKMapCamera(lookingAtCenter:motor.location.coordinate,fromDistance:560,
+                let camera = MKMapCamera(lookingAtCenter:motor.location.coordinate,fromDistance:followRange,
                                          pitch:map.isPitchEnabled ? 59 : 0,heading:motor.heading*180 / .pi)
                 map.setCamera(camera,animated:false)
             }
         }
+        #if DEBUG
+        if !didStartFollowPreview, LocationManager.previewCity,
+           let flag = ProcessInfo.processInfo.arguments.firstIndex(of: "-FollowVehiclePreview") {
+            let args = ProcessInfo.processInfo.arguments
+            let candidates = args.indices.contains(flag + 1) ? visible.filter {
+                $0.line.product.rawValue == args[flag + 1] || $0.line.name == args[flag + 1]
+            } : []
+            if !candidates.isEmpty && previewOfferedAt == nil { previewOfferedAt = now }
+            let readiness = previewOfferedAt.map { now-$0 >= 9 } ?? false
+            let routed = candidates.first { $0.movementPath.count > 2 &&
+                (!runsZoomSweep || motors[$0.id]?.drive != nil) }
+            if let candidate = routed ?? (readiness || !runsZoomSweep ? candidates.first : nil) {
+                didStartFollowPreview = true
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.feed.selectedVehicleID = candidate.id
+                    self.feed.streetFollowCamera = args.contains("-StreetCameraPreview")
+                    self.feed.startFollowing(candidate, exit: nil)
+                    NSLog("Vehicle camera preview following %@", candidate.line.displayName)
+                }
+            }
+        }
+        #endif
         if let id = focus, motors[id] == nil {
             DispatchQueue.main.async { [weak self] in
                 if self?.feed.followedVehicleID == id { self?.feed.followedVehicleID = nil }
@@ -189,15 +241,23 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
             lineStyles.removeAll()
             for p in paths {
                 let paint = motors[p.id]?.badge.layer.borderColor.map { UIColor(cgColor:$0) } ?? .systemBlue
-                stroke(p.coordinates,paint.withAlphaComponent(0.45),2)
+                strokeRail(p.coordinates, product: p.product, color: paint.withAlphaComponent(0.45), width: 2)
             }
-            if let trip { stroke(trip.path,trip.line.paint,5) }
+            if let trip { strokeRail(trip.path, product: trip.line.product, color: trip.line.paint, width: 5) }
             if let route = currentRoute {
                 stroke(route.coordinates,.white.withAlphaComponent(0.85),8)
                 for leg in route.legs { stroke(leg.coordinates,leg.line?.paint ?? .systemBlue,5,leg.kind == .walking) }
             }
         }
         wake()
+    }
+
+    private var followRange: Double {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-FollowWidePreview") { return 3600 }
+        if ProcessInfo.processInfo.arguments.contains("-FollowClosePreview") { return 240 }
+        #endif
+        return 560
     }
 
     private func pin(_ title:String,_ coordinate:Coordinate,_ stop:NearbyStop?, boardingPoint: Bool = false) {
@@ -232,6 +292,31 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
     private func stroke(_ geometry:[Coordinate],_ color:UIColor,_ width:CGFloat,_ dotted:Bool = false) {
         guard geometry.count > 1 else { return }
         let line = MKPolyline(coordinates:geometry.map(\.clCoordinate),count:geometry.count)
+        addStroke(line,color,width,dotted)
+    }
+
+    private func strokeRail(_ geometry: [Coordinate], product: TransitProduct, color: UIColor, width: CGFloat) {
+        let points = Street(geometry).nodes
+        guard points.count > 1 else { return }
+        guard product == .subway || product == .suburban || product == .regional || product == .express else {
+            addStroke(MKPolyline(points: points, count: points.count), color, width, false)
+            return
+        }
+        for (level, span) in RailLevelMap.berlin.split(points, product: product) {
+            let line = MKPolyline(points: span, count: span.count)
+            if level == .tunnel {
+                let shadow = MKPolyline(points: span, count: span.count)
+                addStroke(shadow, UIColor(red: 0.02, green: 0.12, blue: 0.18, alpha: 0.87), width + 3, false)
+                addStroke(line, UIColor(red: 0.32, green: 0.83, blue: 0.93, alpha: 0.91), width, true)
+            } else if level == .unknown && product == .subway {
+                addStroke(line, color.withAlphaComponent(0.64), width, true)
+            } else {
+                addStroke(line, color, width, false)
+            }
+        }
+    }
+
+    private func addStroke(_ line: MKPolyline, _ color: UIColor, _ width: CGFloat, _ dotted: Bool) {
         lineStyles[ObjectIdentifier(line)] = (color,width,dotted)
         map?.addOverlay(line)
     }
@@ -333,6 +418,50 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
             reportAt = time+3
         }
     }
+
+    private func sampleFollowPreview(_ time: Double, map: MKMapView, metal: Bool) -> Bool {
+        guard runsZoomSweep, let focus, let motor = motors[focus] else { return false }
+        let start = previewStartedAt ?? time
+        if previewStartedAt == nil {
+            previewStartedAt = start
+            previewWindowAt = time
+        }
+        let elapsed = time-start
+        if elapsed >= 36 { return false }
+        let phase = elapsed >= 19 ? 2 : elapsed >= 7 ? 1 : 0
+        if phase != previewZoomPhase, let camera = map.camera.copy() as? MKMapCamera {
+            previewZoomPhase = phase
+            camera.centerCoordinateDistance = phase == 1 ? 150 : 650
+            map.setCamera(camera, animated: !reduced)
+            NSLog("FollowCheckZoom %@ target %.0f", phase == 1 ? "in" : "out", camera.centerCoordinateDistance)
+        }
+        if previewLastFrame > 0 { previewIntervals.append((time-previewLastFrame)*1000) }
+        if let previous = previewPoint { previewDistance += previous.distance(to: motor.location) }
+        if let previous = previewHeading {
+            let difference = motor.heading - previous
+            let degrees = abs(atan2(sin(difference), cos(difference))) * 180 / .pi
+            previewTurn += degrees
+            previewPeakTurn = max(previewPeakTurn, degrees)
+        }
+        previewLastFrame = time
+        previewPoint = motor.location
+        previewHeading = motor.heading
+        if metal { previewMetalFrames += 1 }
+        if time-previewWindowAt >= 4, !previewIntervals.isEmpty {
+            let sorted = previewIntervals.sorted()
+            NSLog("FollowCheck phase %d distance %.1fm turn %.1fdeg peak %.2fdeg p95 %.2fms max %.2fms metal %d/%d pitch %.0f range %.0f animate %@",
+                  phase, previewDistance, previewTurn, previewPeakTurn, sorted[sorted.count*95/100], sorted.last ?? 0,
+                  previewMetalFrames, sorted.count, map.camera.pitch, map.camera.centerCoordinateDistance,
+                  reduceVehicles ? "off" : "on")
+            previewWindowAt = time
+            previewIntervals.removeAll(keepingCapacity: true)
+            previewDistance = 0
+            previewTurn = 0
+            previewPeakTurn = 0
+            previewMetalFrames = 0
+        }
+        return true
+    }
     #endif
     @objc func render(_ link: CADisplayLink) {
         guard let map, !map.bounds.isEmpty else { return }
@@ -374,7 +503,7 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         }
         #endif
         let elapsed = time-lastFrame
-        let interrupted = wasAnimating && elapsed > 0.1 && elapsed < 6 && !reduceVehicles
+        let interrupted = wasAnimating && elapsed > 0.1 && !reduceVehicles
         let dt = min(0.05,max(0,elapsed))
         lastFrame = time
         let redraw = dirty
@@ -387,20 +516,56 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
         }
         var followAnchor: CGPoint?
         if let id = focus, let subject = motors[id], time >= fittingUntil {
+            subject.updateRailLevel()
+            if feed.followedRailLevel != subject.railLevel {
+                feed.followedRailLevel = subject.railLevel
+                #if DEBUG
+                if runsZoomSweep { NSLog("FollowCheckRail %@", subject.railLevel.rawValue) }
+                #endif
+            }
             let camera = map.camera.copy() as! MKMapCamera
             let pose = FollowPose(position:subject.location, heading:subject.heading,
                                   bearing:camera.heading * .pi/180, elapsed:dt,
                                   bounds:map.bounds, reduced:reduced)
-            followAnchor = pose.anchor
+            let street = feed.streetFollowCamera && map.isPitchEnabled && subject.railLevel != .tunnel
+            let targetBlend = street ? 1.0 : 0.0
+            let prior = streetBlend
+            if prior == 1, let oldRange = appliedStreetRange,
+               abs(oldRange - camera.centerCoordinateDistance) > 2 {
+                streetBaseRange = camera.centerCoordinateDistance / 0.54
+                appliedStreetRange = camera.centerCoordinateDistance
+            }
+            streetBlend = rtv_camera_step(prior, targetBlend, dt, reduced)
+            var target = pose.target
+            if prior != streetBlend {
+                if appliedStreetRange == nil { streetBaseRange = camera.centerCoordinateDistance }
+                let distance = streetBaseRange * (1 - 0.46 * streetBlend)
+                camera.centerCoordinateDistance = max(120, distance)
+                appliedStreetRange = streetBlend == 0 ? nil : camera.centerCoordinateDistance
+                camera.pitch = map.isPitchEnabled ? 59 + 15 * streetBlend : 0
+            }
+            if streetBlend > 0 {
+                let ahead = 17 * streetBlend * MKMapPointsPerMeterAtLatitude(target.coordinate.latitude)
+                let bearing = camera.heading * .pi / 180 + pose.turn
+                target = MKMapPoint(x: target.x + sin(bearing) * ahead,
+                                    y: target.y - cos(bearing) * ahead)
+            } else {
+                followAnchor = pose.anchor
+            }
             let center = MKMapPoint(camera.centerCoordinate)
-            if pose.turn != 0 || hypot(center.x-pose.target.x,center.y-pose.target.y) > 0.1 {
-                camera.centerCoordinate = pose.target.coordinate
+            if prior != streetBlend || pose.turn != 0 || hypot(center.x-target.x,center.y-target.y) > 0.1 {
+                camera.centerCoordinate = target.coordinate
                 camera.heading += pose.turn*180 / .pi
                 map.setCamera(camera,animated:false)
                 moving = true
             }
         }
         let camera = map.camera
+        let scene = camera.pitch > 0.5 && !motors.isEmpty && vehicleScene?.prepare() == true ? vehicleScene : nil
+        if scene == nil && metalWasPresented {
+            vehicleScene?.clear()
+            metalWasPresented = false
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         var occupied: [CGRect] = []
@@ -412,6 +577,10 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
             let margin: CGFloat = motor.carCount > 1 ? 160 : 0
             motor.isHidden = !map.bounds.insetBy(dx:-margin,dy:-margin).contains(pixel)
             if !motor.isHidden {
+                motor.updateRailLevel()
+                if motor.usesMetal != metalWasPresented {
+                    motor.usesMetal = metalWasPresented
+                }
                 if motor.carCount > 1, let stock = motor.stock, motor.headingKnown {
                     let street = motor.consistStreet
                     let forward = street.map { Consist.forward(on: $0, at: motor.location, heading: motor.heading) } ?? 1
@@ -423,8 +592,10 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                     let mapPointsPerMetre = MKMapPointsPerMeterAtLatitude(motor.location.coordinate.latitude)
                     guard metresPerScreenPoint.isFinite, metresPerScreenPoint > 0 else { continue }
                     let screenPointsPerMetre = 1/metresPerScreenPoint
-                    let magnify = Consist.magnification(carPoints: stock.carLength*screenPointsPerMetre,
-                                                        widthPoints: stock.width*screenPointsPerMetre)
+                    let magnify = scene == nil
+                        ? Consist.magnification(carPoints: stock.carLength*screenPointsPerMetre,
+                                                widthPoints: stock.width*screenPointsPerMetre)
+                        : rtv_scale(stock.carLength, screenPointsPerMetre)
                     let unit = screenPointsPerMetre*magnify/Double(Motor.pointsPerMetre)
                     let routeUnit = mapPointsPerMetre*magnify
                     let routeOffsets = (0..<stock.cars).map { stock.offset(of: $0)*routeUnit }
@@ -434,9 +605,27 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                         let p = map.convert(car.point.coordinate,toPointTo:map)
                         return CGPoint(x:p.x-projected.x,y:p.y-projected.y)
                     }
+                    if let scene, motor.showsSurfaceBody || motor.railLevel == .tunnel {
+                        let regional = motor.product == .regional || motor.product == .express
+                        let height = regional ? 4.3 : motor.product == .tram ? 3.4 : 3.65
+                        for (index, car) in cars.enumerated() {
+                            if index > 0 && car.clamped && car.point.distance(to: cars[index - 1].point) < 1e-6 { continue }
+                            let offset = offsets[index]
+                            let level = motor.product == .tram ? .surface :
+                                RailLevelMap.berlin.level(at: car.point, heading: car.angle, product: motor.product)
+                            if motor.product == .subway && level == .unknown && index > 0 { continue }
+                            let tunnel = level == .tunnel || (index == 0 && motor.railLevel == .tunnel)
+                            scene.addCar(map: map, pose: car,
+                                         at: CGPoint(x: pixel.x + offset.x, y: pixel.y + offset.y),
+                                         length: stock.length(of: index), width: stock.width, height: tunnel ? 0 : height,
+                                         magnification: magnify, pointsPerMetre: screenPointsPerMetre,
+                                         colors: motor.colors, model: tunnel ? 5 : regional ? 3 : motor.product == .tram ? 2 : 1,
+                                         vehicle: id, index: index, articulated: stock.joint == .articulation)
+                        }
+                    }
                     // A pitched camera stretches nearby cars more than the lead.
                     // Project each car's own axis so its length follows that perspective.
-                    let axes = cars.enumerated().map { k, car -> CGPoint in
+                    let axes = motor.usesMetal ? [] : cars.enumerated().map { k, car -> CGPoint in
                         let length = stock.length(of:k)
                         let half = length*routeUnit/2
                         let dx = sin(car.angle)*half, dy = -cos(car.angle)*half
@@ -447,6 +636,20 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                     }
                     motor.place(pixel,camera:camera,selected:labelPriority == id,cars:cars,offsets:offsets,axes:axes,unitScale:unit)
                 } else {
+                    if let scene, motor.stock == nil {
+                        let sample = map.convert(CGPoint(x: projected.x + 24, y: projected.y), toCoordinateFrom: map)
+                        let metres = motor.location.distance(to: MKMapPoint(sample))
+                        if metres.isFinite && metres > 0 {
+                            let ferry = motor.product == .ferry
+                            let length = ferry ? 24.0 : 12.0
+                            let scale = 24 / metres
+                            scene.addCar(map: map, pose: CarPose(point: motor.location, angle: motor.heading),
+                                         at: pixel, length: length, width: ferry ? 6.5 : 2.55,
+                                         height: ferry ? 4.0 : 3.25, magnification: rtv_scale(length, scale),
+                                         pointsPerMetre: scale, colors: motor.colors, model: ferry ? 2 : 0,
+                                         vehicle: id)
+                        }
+                    }
                     motor.place(pixel,camera:camera,selected:labelPriority == id)
                 }
                 let label = motor.badge.frame.offsetBy(dx:motor.frame.minX,dy:motor.frame.minY)
@@ -458,9 +661,15 @@ final class Director: NSObject, MKMapViewDelegate, UIGestureRecognizerDelegate {
                 if !hidden { occupied.append(label) }
             }
         }
+        let metalDrawn = scene?.draw() == true
+        if metalDrawn != metalWasPresented {
+            metalWasPresented = metalDrawn
+            dirty = true
+        }
         CATransaction.commit()
         #if DEBUG
         if LocationManager.measureBuses { sampleBuses(time) }
+        if sampleFollowPreview(time, map: map, metal: metalDrawn) { moving = true }
         #endif
         if lastBounds == 0 || (redraw && time-lastBounds > (focus == nil ? 0.18 : 1)) {
             publishBounds(map,at:time)

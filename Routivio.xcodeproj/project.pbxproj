@@ -26,11 +26,15 @@
 		B2000000000000000000000F /* RoutingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000000F /* RoutingViews.swift */; };
 		B200000000000000000000F1 /* PlaceSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = B100000000000000000000F1 /* PlaceSearch.swift */; };
 		F20000000000000000000001 /* RadarBlood.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* RadarBlood.swift */; };
+		F20000000000000000000002 /* VehicleScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* VehicleScene.swift */; };
+		F20000000000000000000003 /* RailLevel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* RailLevel.swift */; };
 		F50000000000000000000001 /* RoutivioRadar in Frameworks */ = {isa = PBXBuildFile; productRef = F40000000000000000000001 /* RoutivioRadar */; };
+		F50000000000000000000002 /* RoutivioVehicles in Frameworks */ = {isa = PBXBuildFile; productRef = F40000000000000000000002 /* RoutivioVehicles */; };
 		B40000000000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000001 /* Assets.xcassets */; };
 		B40000000000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000002 /* PrivacyInfo.xcprivacy */; };
 		B40000000000000000000003 /* places.tsv in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000003 /* places.tsv */; };
 		B40000000000000000000004 /* Stops in Resources */ = {isa = PBXBuildFile; fileRef = B30000000000000000000004 /* Stops */; };
+		F20000000000000000000004 /* Rail in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000004 /* Rail */; };
 		D00000000000000000000004 = { isa = PBXBuildFile; fileRef = D00000000000000000000001; };
 		D00000000000000000000005 = { isa = PBXBuildFile; fileRef = D00000000000000000000003; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D00000000000000000000014 = { isa = PBXBuildFile; fileRef = D00000000000000000000002; };
@@ -84,6 +88,7 @@
 		B30000000000000000000002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		B30000000000000000000003 /* places.tsv */ = {isa = PBXFileReference; lastKnownFileType = text; path = Directory/places.tsv; sourceTree = "<group>"; };
 		B30000000000000000000004 /* Stops */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Directory/Stops; sourceTree = "<group>"; };
+		F10000000000000000000004 /* Rail */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Directory/Rail; sourceTree = "<group>"; };
 		D00000000000000000000001 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Routivio/SavedTransit.swift; sourceTree = SOURCE_ROOT; };
 		D00000000000000000000002 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DepartureWidget/DepartureWidget.swift; sourceTree = SOURCE_ROOT; };
 		D00000000000000000000003 = { isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = DepartureWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -92,6 +97,8 @@
 		D00000000000000000000041 = { isa = PBXFileReference; explicitFileType = wrapper.application; path = WatchDepartures.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D00000000000000000000060 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Routivio/SavedLineAlerts.swift; sourceTree = SOURCE_ROOT; };
 		F10000000000000000000001 /* RadarBlood.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadarBlood.swift; sourceTree = "<group>"; };
+		F10000000000000000000002 /* VehicleScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VehicleScene.swift; sourceTree = "<group>"; };
+		F10000000000000000000003 /* RailLevel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RailLevel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -100,6 +107,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F50000000000000000000001 /* RoutivioRadar in Frameworks */,
+				F50000000000000000000002 /* RoutivioVehicles in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -152,7 +160,10 @@
 				B30000000000000000000002 /* PrivacyInfo.xcprivacy */,
 				B30000000000000000000003 /* places.tsv */,
 				B30000000000000000000004 /* Stops */,
+				F10000000000000000000004 /* Rail */,
 				F10000000000000000000001 /* RadarBlood.swift */,
+				F10000000000000000000002 /* VehicleScene.swift */,
+				F10000000000000000000003 /* RailLevel.swift */,
 			);
 			path = Routivio;
 			sourceTree = "<group>";
@@ -175,6 +186,7 @@
 			dependencies = (D00000000000000000000007, D00000000000000000000044, );
 			packageProductDependencies = (
 				F40000000000000000000001 /* RoutivioRadar */,
+				F40000000000000000000002 /* RoutivioVehicles */,
 			);
 			name = Routivio;
 			productName = Routivio;
@@ -212,6 +224,7 @@
 			projectRoot = "";
 			packageReferences = (
 				F30000000000000000000001 /* XCLocalSwiftPackageReference "Packages/RoutivioRadar" */,
+				F30000000000000000000002 /* XCLocalSwiftPackageReference "Packages/RoutivioVehicles" */,
 			);
 			targets = (
 				A10000000000000000000007 /* Routivio */,
@@ -230,6 +243,7 @@
 				B40000000000000000000002 /* PrivacyInfo.xcprivacy in Resources */,
 				B40000000000000000000003 /* places.tsv in Resources */,
 				B40000000000000000000004 /* Stops in Resources */,
+				F20000000000000000000004 /* Rail in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -262,6 +276,8 @@
 				B2000000000000000000000F /* RoutingViews.swift in Sources */,
 				B200000000000000000000F1 /* PlaceSearch.swift in Sources */,
 				F20000000000000000000001 /* RadarBlood.swift in Sources */,
+				F20000000000000000000002 /* VehicleScene.swift in Sources */,
+				F20000000000000000000003 /* RailLevel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -434,12 +450,20 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/RoutivioRadar;
 		};
+		F30000000000000000000002 /* XCLocalSwiftPackageReference "Packages/RoutivioVehicles" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/RoutivioVehicles;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
 		F40000000000000000000001 /* RoutivioRadar */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = RoutivioRadar;
+		};
+		F40000000000000000000002 /* RoutivioVehicles */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = RoutivioVehicles;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
