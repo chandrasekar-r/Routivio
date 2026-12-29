@@ -95,6 +95,8 @@ final class AppViewModel: ObservableObject {
     }
 
     @Published private(set) var departures: [Departure] = []
+    /// The stop the current departures belong to, so map tags never show another stop's lines.
+    @Published private(set) var departuresStopID: String?
     @Published private(set) var selectedTrip: TripDetails?
     @Published private(set) var isLoadingNearby = false
     @Published private(set) var isLoadingDepartures = false
@@ -646,9 +648,7 @@ final class AppViewModel: ObservableObject {
         selectedLineID = line?.id
         selectedVehicleID = nil
         selectedTrip = nil
-        if let line, let first = displayedVehicles.first(where: { $0.line.id == line.id }) {
-            focusCoordinate = first.coordinate
-        }
+        // The map frames the whole line (LineFocus) when selectedLineID changes.
     }
 
     func openVehicle(id: String) {
@@ -716,12 +716,14 @@ final class AppViewModel: ObservableObject {
         isLoadingDepartures = true
         cachedDeparturesAt = nil
         departures = []
+        departuresStopID = nil
         defer { if departureRequest == request { isLoadingDepartures = false } }
         let key = DepartureSnapshot.key(stopID)
         do {
             let rows = try await transitService.departures(stopID: stopID)
             guard departureRequest == request, selectedStopID == stopID, !Task.isCancelled else { return }
             departures = rows
+            departuresStopID = stopID
             if !stopID.hasPrefix("osm:") && !stopID.hasPrefix("local:") {
                 saved.write(DepartureSnapshot(fetchedAt: Date(), rows: rows), key: key)
             }
@@ -733,6 +735,7 @@ final class AppViewModel: ObservableObject {
             if let snapshot = saved.read(DepartureSnapshot.self, key: key),
                Date().timeIntervalSince(snapshot.fetchedAt) < 3600 {
                 departures = snapshot.upcoming(at: Date())
+                departuresStopID = stopID
                 cachedDeparturesAt = snapshot.fetchedAt
                 errorMessage = nil
             } else {

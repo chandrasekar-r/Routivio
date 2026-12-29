@@ -73,7 +73,7 @@ if ! xcodebuild \
   -scheme "$SCHEME" \
   -destination "platform=iOS Simulator,id=$DEVICE_UDID" \
   -derivedDataPath "$DERIVED_DATA" \
-  CODE_SIGNING_ALLOWED=NO \
+  ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
   clean build 2>&1 | tee "$LOG_FILE"; then
   echo ""
   echo "Build failed. Last log entries:"

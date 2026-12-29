@@ -19,8 +19,27 @@ for test in RadarFailover BusMotion PlaceSearchChecks Compartments DepartureInfo
 done
 xcrun swiftc "${sources[@]}" Routivio/RoutingViewModel.swift Tests/JourneyOriginChecks.swift \
   -o "$out/JourneyOriginChecks"
+xcrun swiftc "${sources[@]}" Routivio/MapPolish.swift Tests/MapPolishChecks.swift -o "$out/MapPolishChecks"
+"$out/MapPolishChecks"
 "$out/JourneyOriginChecks"
 
 xcodebuild -project Routivio.xcodeproj -scheme Routivio \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath "$out/DerivedData" CODE_SIGNING_ALLOWED=NO build
+  -derivedDataPath "$out/DerivedData" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+
+# Optional CI runtime smoke check; reuse the build instead of compiling twice.
+if [[ "${ROUTIVIO_SIMULATOR_SMOKE:-0}" == 1 ]]; then
+  device="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,items in reversed(list(d.items())) if "SimRuntime.iOS-" in k for x in items if x["name"].startswith("iPhone") and x["isAvailable"]))')"
+  xcrun simctl boot "$device" || true
+  xcrun simctl bootstatus "$device" -b
+  app="$out/DerivedData/Build/Products/Debug-iphonesimulator/Routivio.app"
+  bundle="$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")"
+  xcrun simctl install "$device" "$app"
+  xcrun simctl launch "$device" "$bundle" -BerlinPreview
+  sleep 12
+  xcrun simctl spawn "$device" launchctl list | awk -v bundle="$bundle" '$1 ~ /^[0-9]+$/ && index($0,bundle) { found=1 } END { exit !found }'
+  screenshot="${ROUTIVIO_SMOKE_SCREENSHOT:-$ROOT/Build/native-design-smoke.png}"
+  mkdir -p "$(dirname "$screenshot")"
+  xcrun simctl io "$device" screenshot "$screenshot"
+  print "PASS: Simulator app installed, launched and remained running."
+fi

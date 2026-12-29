@@ -17,6 +17,22 @@ final class Lens: ObservableObject {
         camera.centerCoordinateDistance = min(150000, max(120, camera.centerCoordinateDistance * factor))
         map.setCamera(camera, animated: !UIAccessibility.isReduceMotionEnabled)
     }
+    /// Cinematic move to a place: glide, tilt into 3D and keep the rider's heading.
+    func fly(_ point: CLLocationCoordinate2D, range: Double = 900, pitch: CGFloat = 58) {
+        guard let map else { return }
+        let camera = MKMapCamera(lookingAtCenter: point, fromDistance: range,
+                                 pitch: map.isPitchEnabled ? pitch : 0, heading: map.camera.heading)
+        guard !UIAccessibility.isReduceMotionEnabled else { map.setCamera(camera, animated: false); return }
+        UIView.animate(withDuration: 1.25, delay: 0,
+                       options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            map.camera = camera
+        }
+    }
+    /// Frames a whole selected line (its live vehicles and loaded route geometry).
+    func frame(_ rect: MKMapRect) {
+        map?.setVisibleMapRect(rect, edgePadding: UIEdgeInsets(top: 110, left: 44, bottom: 200, right: 44),
+                               animated: !UIAccessibility.isReduceMotionEnabled)
+    }
     func fit(_ route: RouteSuggestion) {
         let rect = (route.coordinates + [route.origin, route.destination]).reduce(MKMapRect.null) {
             $0.union(MKMapRect(origin: MKMapPoint($1.clCoordinate), size: MKMapSize(width: 1, height: 1)))
@@ -86,13 +102,13 @@ struct Atlas: View {
         .buttonStyle(Keycap())
         .sheet(item: $feed.activeSheet) { page in
             Station(page: page, feed: feed, plan: plan, gps: gps, lens: lens)
-                .presentationBackground(Color.night).presentationCornerRadius(30)
+                .presentationBackground { SheetGlass() }.presentationCornerRadius(30)
                 .presentationDetents(sheetDetents(page)).presentationDragIndicator(.visible)
                 .preferredColorScheme(.dark).tint(.lime).buttonStyle(Keycap())
         }
         .sheet(isPresented: $modes) {
             modePicker
-                .presentationBackground(Color.night).presentationCornerRadius(30)
+                .presentationBackground { SheetGlass() }.presentationCornerRadius(30)
                 .presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
                 .preferredColorScheme(.dark).tint(.lime).buttonStyle(Keycap())
         }
@@ -183,6 +199,18 @@ struct Atlas: View {
                 lens.go(point.clCoordinate, range: feed.selectedVehicleID == nil ? 3700 : 1250)
                 feed.focusCoordinate = nil
             }
+        }
+        .onChange(of: feed.selectedLineID) {
+            // Line isolation: frame every live vehicle of the line and its loaded route.
+            guard let id = feed.selectedLineID,
+                  let rect = LineFocus.rect(LineFocus.coordinates(line: id, vehicles: feed.displayedVehicles)) else { return }
+            releaseCamera()
+            lens.frame(rect)
+        }
+        .onChange(of: feed.selectedStopID) {
+            guard let stop = feed.selectedStop, stop.coordinate.validTransitPoint else { return }
+            releaseCamera()
+            lens.fly(stop.coordinate.clCoordinate)
         }
         .onChange(of: plan.activeRoute) {
             feed.filterToRoute(plan.activeRoute)
