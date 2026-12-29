@@ -25,6 +25,14 @@ final class LocationManager: NSObject, ObservableObject {
     @Published private(set) var isTracking = false
     @Published var errorMessage: String?
 
+    /// Do not route from a retained fix if permission has since been revoked.
+    /// The Debug preview cities supply a deterministic simulated GPS fix.
+    var journeyCoordinate: Coordinate? {
+        guard Self.previewCity || authorizationStatus == .authorizedWhenInUse ||
+            authorizationStatus == .authorizedAlways else { return nil }
+        return coordinate.map(Coordinate.init)
+    }
+
     private let manager = CLLocationManager()
 
     override init() {

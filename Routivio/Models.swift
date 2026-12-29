@@ -241,6 +241,18 @@ enum MapAppearance: String, CaseIterable, Identifiable {
     }
 }
 
+enum OriginSearchReturn: String, Hashable {
+    case search, routes, routeDetails
+
+    var page: AppSheet {
+        switch self {
+        case .search: return .search
+        case .routes: return .routes
+        case .routeDetails: return .routeDetails
+        }
+    }
+}
+
 enum AppSheet: Identifiable, Hashable {
     case lines
     case nearby
@@ -248,6 +260,7 @@ enum AppSheet: Identifiable, Hashable {
     case vehicle(String)
     case stop(String)
     case search
+    case originSearch(returnTo: OriginSearchReturn)
     case routes
     case routeDetails
 
@@ -259,6 +272,7 @@ enum AppSheet: Identifiable, Hashable {
         case .vehicle(let id): return "vehicle-\(id)"
         case .stop(let id): return "stop-\(id)"
         case .search: return "search"
+        case .originSearch(let returnTo): return "origin-search-\(returnTo.rawValue)"
         case .routes: return "routes"
         case .routeDetails: return "route-details"
         }

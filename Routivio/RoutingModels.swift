@@ -9,6 +9,38 @@ struct PlaceResult: Identifiable, Hashable, Codable {
     let coordinate: Coordinate
 }
 
+/// Journey routing deliberately does not follow the visible map center.
+/// Only an explicit map-center selection captures that point as the origin.
+enum JourneyOrigin: Hashable {
+    case currentLocation
+    case place(PlaceResult)
+    case mapCenter(Coordinate)
+
+    var title: String {
+        switch self {
+        case .currentLocation: return "Current location"
+        case .place(let place): return place.name
+        case .mapCenter: return "Map center"
+        }
+    }
+
+    var subtitle: String? {
+        switch self {
+        case .currentLocation: return "GPS"
+        case .place(let place): return place.subtitle.isEmpty ? nil : place.subtitle
+        case .mapCenter: return "Selected map position"
+        }
+    }
+
+    func coordinate(currentLocation: Coordinate?) -> Coordinate? {
+        switch self {
+        case .currentLocation: return currentLocation
+        case .place(let place): return place.coordinate
+        case .mapCenter(let coordinate): return coordinate
+        }
+    }
+}
+
 enum TravelMode: String, CaseIterable, Identifiable {
     case transit, walking, driving
 

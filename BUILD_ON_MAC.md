@@ -31,6 +31,8 @@ The project includes this file when present. The departure widget uses the same 
 
 These are standalone Swift programs. The Xcode scheme has no XCTest target. The following commands build temporary executables with the macOS SDK.
 
+Run `zsh Scripts/check_journey_origin.zsh` for the offline regression suite followed by a native simulator build.
+
 ```zsh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 out=$(mktemp -d)
@@ -38,11 +40,14 @@ sources=(Routivio/{Models,APIModels,RoutingModels,TransitService,EuropeTransit,D
 for test in RadarFailover BusMotion PlaceSearchChecks Compartments DepartureInformation SavedTransitChecks; do
   xcrun swiftc "${sources[@]}" "Tests/$test.swift" -o "$out/$test" && "$out/$test" || break
 done
+xcrun swiftc "${sources[@]}" Routivio/RoutingViewModel.swift Tests/JourneyOriginChecks.swift \
+  -o "$out/JourneyOriginChecks" && "$out/JourneyOriginChecks"
 ```
 
 - **RadarFailover** substitutes local HTTP responses to exercise errors, cancellation, stale data, cooldown, recovery and valid empty results.
 - **BusMotion** samples the motion curve at 60 Hz with different reporting intervals and initial speeds. It checks continued movement through a delayed report and a stop at the confirmed endpoint.
 - **PlaceSearchChecks** covers case- and accent-insensitive matching, bundled city ranking and deduplication, cache TTL and LRU eviction, viewport-biased cache keys, result merging and stable place IDs.
+- **JourneyOriginChecks** injects an offline route provider to verify GPS defaults, explicit origin and map-center choices, separate search drafts, all three travel modes, missing GPS, equal endpoints, clearing a journey, and late responses after origin changes.
 - **Compartments** checks car counts per mode, that trailing cars stay on a curved route at even spacing, clamp at the route start, and fall back to a straight line behind the heading without a route.
 
 - **DepartureInformation** checks cancellations, platform changes, notices and both Berlin occupancy formats. Optional JSON file arguments replay saved departure responses.
@@ -63,6 +68,11 @@ xcrun swiftc "${sources[@]}" Tests/EuropeSmoke.swift -o "$out/EuropeSmoke" && "$
 2. Run with `-ViennaPreview` to check estimated movement. Use the console to compare the display callback intervals with actual vehicle movement. A parked vehicle may remain still while callbacks continue.
 3. Remove preview arguments. Test both granted and denied location permission. Try a trip, a nearby departure and a route to a search result.
 4. In **Where to?**, type a place name: suggestions should appear first, cached or bundled matches immediately, and the full result list shortly after. Choose a suggestion, then confirm routes load (Berlin uses Transitous with a VBB fallback).
+   - Verify **From** initially shows **Current location**. Pan away from GPS, select a destination, and confirm the route still starts at GPS.
+   - Tap **From**, search a different address or station and select it. Verify the destination is retained and the route starts at that selected place in Transit, Walk and Drive.
+   - Change the start from the alternatives or itinerary screen, then check that the old route is cleared and the new alternatives use the selected origin.
+   - Deny location access and verify that GPS routing shows a useful error rather than silently using the map center. Explicitly choose a place or **Use map center** and check routing still works.
+   - Clear the route and confirm **From** returns to **Current location**. Run the above checks also in the Vienna preview.
 5. To measure a visible bus near your real location in Debug, use `-GPSBusTest`. This widens the initial map and keeps the foreground test awake for up to 100 seconds. Remove the argument after testing.
 
 ## Apple Watch
