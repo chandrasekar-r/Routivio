@@ -610,9 +610,10 @@ final class Motor: UIControl {
         }
     }
 
-    // Trailing cars extend beyond the control's bounds; keep them tappable.
+    // The line label and trailing cars extend beyond the control's bounds.
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         if super.point(inside: point, with: event) { return true }
+        if !badge.isHidden && badge.frame.contains(point) { return true }
         guard carCount > 1 else { return false }
         let reach = CGFloat((stock?.carLength ?? 3) * Double(Self.pointsPerMetre) * modelScale) * 0.5 + 6
         for (i, offset) in carOffsets.enumerated() where i > 0 && i < shownCars {
