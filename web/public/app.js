@@ -43,7 +43,7 @@
   try {
     map = new maplibregl.Map({
       container: "livemap",
-      style: "https://tiles.openfreemap.org/styles/dark",
+      style: "https://tiles.openfreemap.org/styles/positron",
       center: CITIES.berlin.center,
       zoom: CITIES.berlin.zoom,
       minZoom: 9,
