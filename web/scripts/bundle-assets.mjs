@@ -5,6 +5,7 @@ import { join, relative, extname } from "node:path";
 
 const root = new URL("../public/", import.meta.url).pathname;
 const TYPES = {
+  ".woff2": "font/woff2",
   ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8", ".txt": "text/plain; charset=utf-8",
   ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".mp4": "video/mp4", ".mp4": "video/mp4",
